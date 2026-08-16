@@ -1,0 +1,40 @@
+# Render Blueprint (Infrastructure-as-Code) for the OnTrack FastAPI backend.
+#
+# This file lives in /infra, not the repo root, per this repo's directory-ownership
+# convention (see CLAUDE.md's "Directory map"). Render's Blueprint auto-detection
+# only looks at the repo root, so when creating the Blueprint instance in the
+# dashboard, point it at this path explicitly ("infra/render.yaml") rather than
+# relying on auto-detection -- see infra/README.md's "Deployment" section for the
+# exact click-through steps.
+#
+# Native Python runtime (no Dockerfile): backend/requirements.txt has no system-level
+# dependencies (FastAPI, SQLAlchemy, psycopg2-binary, uvicorn, python-dotenv, tzdata --
+# all pure-Python-installable wheels), so there's no concrete reason to introduce
+# Docker here. Keep this simple until/unless that changes.
+services:
+  - type: web
+    name: ontrack-backend
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # $PORT is injected by Render at runtime; main.py exposes a module-level `app`
+    # (see backend/main.py). --host 0.0.0.0 is required -- Render's health checker
+    # and public router can't reach a server bound to 127.0.0.1.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # Same Supabase Postgres connection string used locally (backend/.env) and by
+      # /ingestion's GitHub Actions secrets. sync: false means Render prompts for this
+      # in the dashboard during Blueprint creation instead of storing a value in this
+      # repo -- see backend/config.py (DATABASE_URL = os.environ.get("DATABASE_URL", "")).
+      - key: DATABASE_URL
+        sync: false
+      # Comma-separated list of allowed CORS origins, split in backend/config.py
+      # (CORS_ORIGINS = [o.strip() for o in os.environ.get(...).split(",") if o.strip()]).
+      # sync: false for the same reason as above. Deploy this backend first with a
+      # placeholder/localhost value, then update it in the Render dashboard once the
+      # Vercel frontend URL exists -- see infra/README.md.
+      - key: CORS_ORIGINS
+        sync: false
