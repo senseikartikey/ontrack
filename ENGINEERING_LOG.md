@@ -15,6 +15,16 @@ Running, dated history of what was built and what was learned. Newest entry on t
 
 ---
 
+## 2026-08-16 — Hero heading overlapped the top nav on the deployed landing page
+**Agent**: pm (self-instructed, live during Kartikey's first visual check of the deployed frontend)
+**Did**: fixed a layout bug Kartikey spotted on the freshly-deployed Vercel site — the giant hero heading ("Know what's coming before NJ Transit tells you.") visually collided with the top nav bar ("LIVE BOARD", "TRANSFERS", etc.), text overlapping text.
+**Issue**: on the browser window size Kartikey was using, the hero heading's top edge rendered above the nav's bottom edge.
+**Root cause**: `frontend/app/page.tsx`'s hero `<section>` bottom-anchors its content (`flex items-end`) inside a `min-h-[92vh]` box, while `TopNav` is a separate `absolute top-0` element layered on top — nothing in the layout reserved vertical space for the nav. The bottom-anchoring math (`section_height - content_height`) happened to place the heading's top edge right where the nav's bottom edge was, with zero margin, at this particular viewport size.
+**Fix**: added `pt-24 md:pt-28` to the hero section. Because of how `items-end` alignment interacts with `min-height`, this only affects layout in the exact case that caused the bug (content tall enough to reach the padded zone) — it forces the section to grow instead of overlapping, and has no visible effect when there's already enough natural clearance. Verified locally via `claude-in-chrome` at the same window size that showed the bug (1560×861), then redeployed to Vercel production (`vercel --prod --yes`) and re-verified on the live URL.
+**Lesson**: an absolutely-positioned nav layered over bottom-anchored hero content has no built-in collision guard — the two are only ever visually safe by coincidence at whatever viewport size was last checked. Any future hero-over-image layout in this codebase should reserve nav clearance explicitly (as this fix now does) rather than relying on there happening to be enough natural slack.
+
+---
+
 ## 2026-08-16 — First Render deploy attempt crashed: psycopg2-binary vs. Python 3.14
 **Agent**: pm (self-instructed, live during Kartikey's first Render deploy)
 **Did**: fixed a deploy crash hit immediately after creating the Render Blueprint below.
