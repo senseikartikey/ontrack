@@ -25,6 +25,13 @@ services:
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      # Render defaults to the newest Python (3.14 as of this writing), but
+      # psycopg2-binary==2.9.9's prebuilt wheel isn't compiled against that ABI
+      # (fails at import with "undefined symbol: _PyInterpreterState_Get").
+      # Pin to a version with a working prebuilt wheel instead of upgrading
+      # psycopg2-binary blind -- 3.12 is well-supported by the whole stack here.
+      - key: PYTHON_VERSION
+        value: 3.12.7
       # Same Supabase Postgres connection string used locally (backend/.env) and by
       # /ingestion's GitHub Actions secrets. sync: false means Render prompts for this
       # in the dashboard during Blueprint creation instead of storing a value in this
