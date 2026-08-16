@@ -15,7 +15,7 @@ export default function LandingPage() {
   return (
     <div className="flex-1 flex flex-col section-ink grain">
       {/* Hero -- one monumental image, technical marginalia, extreme type */}
-      <section className="relative min-h-[92vh] flex items-end overflow-hidden">
+      <section className="relative min-h-[92vh] pt-24 md:pt-28 flex items-end overflow-hidden">
         <HeroScene />
         <TopNav />
 
