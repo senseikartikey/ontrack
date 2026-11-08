@@ -15,6 +15,15 @@ Running, dated history of what was built and what was learned. Newest entry on t
 
 ---
 
+## 2026-11-07 — Kept scheduled Actions workflows alive after GitHub's 60-day inactivity warning
+**Agent**: pm (maintenance commit via Kartikey's assistant)
+**Did**: GitHub warned that the repo's two scheduled workflows ("Ingest live data" every 5 min and "Recompute delay baseline and retrain model" daily) would be automatically disabled after 60 days with no pushes; the last push was 2026-08-16. This commit is the keep-alive push that resets the inactivity clock. No code or workflow files changed.
+**Issue**: scheduled workflows were about to be auto-disabled, which would have stopped live ingestion and let the dashboard go stale.
+**Fix**: a maintenance push to `master` (this log entry only) to reset GitHub's 60-day inactivity clock.
+**Lesson**: scheduled Actions workflow runs do not count as repo activity — only pushes do. A small dated log entry every few weeks keeps the live pipeline alive without touching code.
+
+---
+
 ## 2026-08-16 — Hero heading overlapped the top nav on the deployed landing page
 **Agent**: pm (self-instructed, live during Kartikey's first visual check of the deployed frontend)
 **Did**: fixed a layout bug Kartikey spotted on the freshly-deployed Vercel site — the giant hero heading ("Know what's coming before NJ Transit tells you.") visually collided with the top nav bar ("LIVE BOARD", "TRANSFERS", etc.), text overlapping text.
