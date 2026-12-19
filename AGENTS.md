@@ -1,6 +1,6 @@
 # AGENTS.md — Engineering Org Chart
 
-OnTrack Newark is built by a small team of specialized Claude Code subagents instead of one generalist handling every layer shallowly. Each agent owns one directory/department, so quality stays high per domain. Kartikey acts as engineering lead and delegates work to the right specialist via the `Agent` tool, providing full context each time — subagents start every invocation cold, with no memory of prior sessions, so the brief must be self-contained (point them at `CLAUDE.md`, this file, and the relevant part of `ENGINEERING_LOG.md`).
+OnTrack is built by a small team of specialized Claude Code subagents instead of one generalist handling every layer shallowly. Each agent owns one directory/department, so quality stays high per domain. Kartikey acts as engineering lead and delegates work to the right specialist via the `Agent` tool, providing full context each time — subagents start every invocation cold, with no memory of prior sessions, so the brief must be self-contained (point them at `CLAUDE.md`, this file, and the relevant part of `ENGINEERING_LOG.md`).
 
 Agent definitions live in `.claude/agents/*.md`.
 

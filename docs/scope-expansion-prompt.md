@@ -1,13 +1,13 @@
-# Hand-off prompt: OnTrack Newark v2, Phase 1
+# Hand-off prompt: OnTrack v2, Phase 1
 
-Paste the prompt below into a fresh Claude Code session opened in this repo (`ontrack-newark`). It's self-contained — the session doesn't need any other context from this conversation.
+Paste the prompt below into a fresh Claude Code session opened in this repo (`ontrack`). It's self-contained — the session doesn't need any other context from this conversation.
 
 Phase 2+ (accounts, notifications, predictions-that-act) should be run as separate follow-up prompts once Phase 1 is verified — don't try to do it all in one pass.
 
 ---
 
 ```
-You're picking up OnTrack Newark cold. Before doing anything, read CLAUDE.md, AGENTS.md, and
+You're picking up OnTrack cold. Before doing anything, read CLAUDE.md, AGENTS.md, and
 docs/PRD-v2.md in full — they define the project, the subagent org structure, and the v2 scope
 this prompt executes. Do not skip docs/PRD-v2.md; it has the cited research behind every feature
 below, and you'll need it to make good judgment calls on details this prompt doesn't spell out.

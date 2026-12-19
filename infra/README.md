@@ -17,7 +17,7 @@ The project plan describes 60-120s polling as ideal for a dedicated worker. GitH
 Set these under Settings → Secrets and variables → Actions:
 - `DATABASE_URL` — the Supabase Postgres connection string (same one used locally).
 - `NJT_USERNAME` / `NJT_PASSWORD` — from the NJ Transit developer portal, once registered.
-- `WEATHER_USER_AGENT` — a descriptive string per NWS API policy (e.g. `"OnTrackNewark (contact: you@example.com)"`).
+- `WEATHER_USER_AGENT` — a descriptive string per NWS API policy (e.g. `"OnTrack (contact: you@example.com)"`).
 
 ## Keep this repo public
 GitHub Actions minutes are unlimited for public repos and capped at 2000 min/month for private ones. At a 5-minute ingestion cadence, a private repo would exhaust that quota in days. Since this is a portfolio project anyway, keep it public rather than reducing polling frequency to fit a private-repo budget.
@@ -49,7 +49,7 @@ The Blueprint declares two env vars with `sync: false`, which tells Render to pr
 
 This repo only prepares the config — nobody has deployed this yet. To actually deploy:
 1. In the Render dashboard, click **New** → **Blueprint**.
-2. Connect (or select, if already connected) the `ontrack-newark` GitHub repo.
+2. Connect (or select, if already connected) the `ontrack` GitHub repo.
 3. When prompted for the Blueprint file path, enter `infra/render.yaml` — Render's auto-detection only looks at the repo root by default, and this file intentionally lives in `/infra` per this repo's directory-ownership convention, so this step must be done explicitly.
 4. Render will parse the file and show one service to create (`ontrack-backend`). Confirm the plan (free) is what you expect.
 5. When prompted, fill in `DATABASE_URL` and `CORS_ORIGINS` with real values (see above) — these fields exist because of `sync: false`, and Render will not let the Blueprint apply without some value entered.

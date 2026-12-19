@@ -5,7 +5,7 @@ workflow in /infra.
 
 Verified live on 2026-08-01 against the real getStationMSG endpoint -- see
 njt_client.py's docstring for the confirmed response shape. Only alerts whose
-MSG_LINE_SCOPE resolves to a Newark-area line (via config.match_line_scope) are
+MSG_LINE_SCOPE resolves to an in-scope line (via config.match_line_scope) are
 kept; system-wide or other-line alerts are dropped to stay in scope.
 """
 from datetime import datetime, timezone
@@ -70,7 +70,7 @@ def run() -> int:
             session.execute(stmt)
             rows_written += 1
 
-    print(f"[poll_alerts] wrote {rows_written} Newark-area alert rows (of {len(messages)} total system-wide)")
+    print(f"[poll_alerts] wrote {rows_written} in-scope alert rows (of {len(messages)} total system-wide)")
     return rows_written
 
 

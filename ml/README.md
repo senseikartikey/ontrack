@@ -1,6 +1,6 @@
 # /ml
 
-Owned by `ml-engineer-agent`. Computes predicted delay risk for Newark-area rail lines.
+Owned by `ml-engineer-agent`. Computes predicted delay risk for in-scope rail lines.
 
 ## Status
 - **v1 statistical baseline** (`compute_baseline.py`): average observed delay per (line, hour-of-day, day-of-week) bucket, written to `delay_baseline`. Verified against both synthetic data and real production data.

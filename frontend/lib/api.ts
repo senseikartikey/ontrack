@@ -177,7 +177,7 @@ export function getUpcomingStops(tripId: string): Promise<UpcomingStops> {
 }
 
 // One upcoming scheduled (static-timetable, not live) departure for a line at a
-// Newark hub station, from GET /stations/{stop_id}/transfers.
+// hub station, from GET /stations/{stop_id}/transfers.
 export type TransferDeparture = {
   scheduled_time_of_day: string;
   headsign: string | null;

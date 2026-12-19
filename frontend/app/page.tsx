@@ -257,7 +257,7 @@ export default function LandingPage() {
               baseline holds the spot, honestly labeled as such. Follow the
               build in the{" "}
               <a
-                href="https://github.com/senseikartikey/ontrack-newark"
+                href="https://github.com/senseikartikey/ontrack"
                 className="underline"
                 style={{ color: "var(--paper)" }}
               >
@@ -276,7 +276,7 @@ export default function LandingPage() {
         >
           <span>Built on public NJ Transit + NWS data. No PII collected.</span>
           <a
-            href="https://github.com/senseikartikey/ontrack-newark"
+            href="https://github.com/senseikartikey/ontrack"
             style={{ color: "var(--paper)" }}
           >
             GitHub

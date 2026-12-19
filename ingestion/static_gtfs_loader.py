@@ -8,7 +8,7 @@ Run infrequently (weekly is plenty; this data changes rarely), not on the same t
 schedule as poll_gtfs_rt.py/poll_weather.py.
 
 trips.txt/stop_times.txt give the ordered stop sequence per trip (needed for the
-"on this train" companion view and the Newark-hub transfer view -- see
+"on this train" companion view and the hub transfer view -- see
 docs/PRD-v2.md). stop_times.txt is large enough on the real feed (~46k rows,
 confirmed 2026-08-01) that row-at-a-time upserts over a remote Supabase connection
 are impractically slow, so it's upserted in chunked batches; routes/stops/trips stay
@@ -33,7 +33,7 @@ STOP_TIMES_BATCH_SIZE = 1000
 
 
 def _download_gtfs_zip() -> zipfile.ZipFile:
-    resp = requests.get(NJT_STATIC_GTFS_URL, headers={"User-Agent": "OnTrackNewark/1.0"}, timeout=30)
+    resp = requests.get(NJT_STATIC_GTFS_URL, headers={"User-Agent": "OnTrack/1.0"}, timeout=30)
     resp.raise_for_status()
     return zipfile.ZipFile(io.BytesIO(resp.content))
 

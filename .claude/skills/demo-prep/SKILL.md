@@ -1,6 +1,6 @@
 ---
 name: demo-prep
-description: Rehearsal checklist for showing OnTrack Newark live at a meetup/conference — confirms the stack is up, data is fresh, and walks the demo script. Use the day before a talk, not the morning of.
+description: Rehearsal checklist for showing OnTrack live at a meetup/conference — confirms the stack is up, data is fresh, and walks the demo script. Use the day before a talk, not the morning of.
 ---
 
 # demo-prep

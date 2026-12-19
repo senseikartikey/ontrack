@@ -1,6 +1,6 @@
 """
 Entrypoint: fetch scheduled-departure track assignments for a curated set of
-Newark-area / multi-track junction stations from NJT RailData's getTrainSchedule
+multi-track junction stations from NJT RailData's getTrainSchedule
 endpoint, and log them as a time series into track_assignments.
 
 Verified against the real API on 2026-08-02: `get_train_schedule(station)` returns

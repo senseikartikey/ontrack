@@ -14,7 +14,7 @@ NJT_RAILDATA_BASE_URL = os.environ.get(
 )
 
 WEATHER_USER_AGENT = os.environ.get(
-    "WEATHER_USER_AGENT", "OnTrackNewark (contact: unset@example.com)"
+    "WEATHER_USER_AGENT", "OnTrack (contact: unset@example.com)"
 )
 
 # Newark, NJ coordinates -- used for the NWS grid lookup.

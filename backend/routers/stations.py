@@ -13,8 +13,8 @@ Station identity here is TripUpdate.stop_id -- the live feed's raw NEXT_STOP sta
 and ENGINEERING_LOG.md's 2026-08-01 "NJT RailData access approved" entry, Issue 3, for
 the full story. Concretely, this means:
   - GET /stations lists distinct station names actually observed in recent
-    trip_updates rows for Newark-area lines, NOT the full 231-row static `stops`
-    table (most of which is irrelevant to Newark-area lines and isn't safely
+    trip_updates rows for in-scope lines, NOT the full 231-row static `stops`
+    table (most of which is irrelevant to in-scope lines and isn't safely
     joinable to live data by numeric ID anyway).
   - GET /stations/{station_name}/board matches station_name case-insensitively
     against TripUpdate.stop_id directly -- no join to the static `stops` table is
@@ -218,7 +218,7 @@ def _attach_track_assignments(
 
 @router.get("/stations")
 def list_stations(db: Session = Depends(get_db)):
-    """Distinct station names currently seeing traffic on a Newark-area line
+    """Distinct station names currently seeing traffic on an in-scope line
     (within the live window) -- derived from live trip_updates, not the full
     static `stops` table. See module docstring for why."""
     cutoff = _live_window_cutoff()
@@ -238,7 +238,7 @@ def list_stations(db: Session = Depends(get_db)):
 @router.get("/stations/{station_name}/board")
 def get_station_board(station_name: str, db: Session = Depends(get_db)):
     """
-    Station-grouped live board: every upcoming departure across all Newark-area
+    Station-grouped live board: every upcoming departure across all in-scope
     lines currently seeing traffic at `station_name`, sorted by scheduled_time
     ascending -- the data a physical station board shows ("what's coming, when,
     on time or not"), not filtered to a single line the way /lines/{line}/live is.
@@ -250,7 +250,7 @@ def get_station_board(station_name: str, db: Session = Depends(get_db)):
     No 404 for an unrecognized/currently-quiet station name: there's no fixed
     station enumeration to validate against (deliberately -- see module
     docstring), so an empty `departures` list is the honest response for "no
-    current Newark-area departures at that name within the live window," mirroring
+    current in-scope departures at that name within the live window," mirroring
     /lines/{line}/live's same behavior for a live-but-currently-empty line.
 
     Each departure also carries `track` (nullable), `track_match_type` (nullable --

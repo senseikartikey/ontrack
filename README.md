@@ -1,4 +1,4 @@
-# OnTrack Newark
+# OnTrack
 
 A live reliability dashboard and predictive delay-risk tool for NJ Transit rail lines serving Newark — Northeast Corridor, North Jersey Coast Line, Raritan Valley Line, Montclair-Boonton Line, Morris & Essex Line, and the Gladstone Branch, all through Newark Penn Station / Newark Broad Street into NYC. Built entirely on public data (NJ Transit's RailData API, public static GTFS, NWS weather) — no PII.
 
@@ -8,7 +8,7 @@ A live reliability dashboard and predictive delay-risk tool for NJ Transit rail 
 - **Live status** per line — current delay for active trips, updated every 5 minutes from NJ Transit's real-time feed.
 - **Predicted delay risk** — a statistical baseline (delay averaged by line/hour/day-of-week) scores upcoming departures, honestly reporting "not enough data yet" rather than fabricating a number where the sample is too small.
 - **Reliability scorecard** — rolling 7/30-day on-time percentage per line.
-- **Service alerts** — real NJ Transit cancellation/delay advisories, filtered to Newark-area lines.
+- **Service alerts** — real NJ Transit cancellation/delay advisories, filtered to the lines OnTrack covers.
 - **A public landing page** telling the actual story of the project — see `docs/landing-page-brief.md` for its design history.
 
 ## Architecture

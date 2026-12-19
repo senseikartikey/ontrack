@@ -47,7 +47,7 @@ def _to_int(value) -> int | None:
 
 
 def _extract_trip_updates(trains: list[dict]) -> list[dict]:
-    """Filter live vehicle data down to Newark-area lines and normalize field names.
+    """Filter live vehicle data down to in-scope lines and normalize field names.
 
     Note on `stop_id`: NEXT_STOP is a human-readable station name (e.g. "Ridgewood"),
     not the numeric stop_id static GTFS uses (e.g. "107") -- the two ID systems don't

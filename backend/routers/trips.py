@@ -33,7 +33,7 @@ Known limitation: no calendar.txt/calendar_dates.txt is loaded (ingestion only l
 trips.txt/stop_times.txt so far), so candidate matching can't filter by which
 service_id actually runs today -- a candidate trip that only runs on a different day
 of the week could theoretically be selected if its schedule happens to be the closest
-time-of-day match. Not expected to matter much in practice (Newark-area weekday/
+time-of-day match. Not expected to matter much in practice (weekday/
 weekend schedules are broadly similar in structure), but worth knowing if a match
 ever looks structurally off.
 """
@@ -246,7 +246,7 @@ def get_upcoming_stops(trip_id: str, db: Session = Depends(get_db)):
 # field already used above for schedule-proximity matching. That Eastbound=inbound
 # (toward Newark/NY Penn) / Westbound=outbound mapping isn't assumed here -- it's the
 # one this module's docstring says was empirically checked against static GTFS's own
-# `direction_id`/`trip_headsign` across every Newark-area line (see
+# `direction_id`/`trip_headsign` across every in-scope line (see
 # _DIRECTION_TO_STATIC_ID above). Reusing it is preferable to a fresh static `Trip`
 # join keyed on this endpoint's `trip_id` path param, which would be a live-trip_id
 # used as if it were a static trip_id -- exactly the unverified join this project has

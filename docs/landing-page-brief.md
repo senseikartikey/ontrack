@@ -1,6 +1,6 @@
 # Landing Page Design Brief
 
-OnTrack Newark's landing page is the piece that gets shown to people first — at meetups, at conferences, on a resume/portfolio link.
+OnTrack's landing page is the piece that gets shown to people first — at meetups, at conferences, on a resume/portfolio link.
 
 ## Current direction (v4, as of 2026-08-01)
 

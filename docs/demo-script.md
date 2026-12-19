@@ -1,17 +1,17 @@
-# Demo Script — OnTrack Newark
+# Demo Script — OnTrack
 
 For meetups/conferences. Run `/demo-prep` the day before, not the morning of.
 
 ## Setup before you start
 - Confirm both servers are running (`/ingestion` schedule doesn't need anything from you — it's already live in GitHub Actions).
 - Have the landing page and dashboard both open in tabs.
-- Have `github.com/senseikartikey/ontrack-newark` open in a third tab, on the Actions page (shows the real scheduled runs) or `ENGINEERING_LOG.md`.
+- Have `github.com/senseikartikey/ontrack` open in a third tab, on the Actions page (shows the real scheduled runs) or `ENGINEERING_LOG.md`.
 
 ## The walkthrough (~5 minutes)
 
 **1. Open the landing page.** Don't explain it — let it sit for a second. Point out it's not a mockup: the hero panel is live, reading from the real API right now.
 
-> "This is OnTrack Newark. I ride NJ Transit rail into Newark, and like everyone else here, I've stood on a platform finding out my train is late only after I'm already late. NJ Transit's own real-time feed already knows a train is running behind — it just never tells you *before* you leave the house. So I built the layer that does."
+> "This is OnTrack. I ride NJ Transit rail into Newark, and like everyone else here, I've stood on a platform finding out my train is late only after I'm already late. NJ Transit's own real-time feed already knows a train is running behind — it just never tells you *before* you leave the house. So I built the layer that does."
 
 **2. Scroll to "how it works."** Point at the pipeline list.
 

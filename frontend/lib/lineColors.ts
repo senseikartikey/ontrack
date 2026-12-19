@@ -3,7 +3,7 @@
  * (dark-mode steps). Slots 6 (green) and 8 (red) are deliberately skipped -- they sit
  * too close to the status palette's good/critical hues (on-time/delayed), and a line's
  * identity color must never be mistaken for a delay status. This is categorical
- * encoding, not decoration: each Newark-area line keeps one fixed hue everywhere it
+ * encoding, not decoration: each line keeps one fixed hue everywhere it
  * appears (landing page rail map, dashboard pills, line badges).
  */
 export const LINE_COLORS: Record<string, string> = {

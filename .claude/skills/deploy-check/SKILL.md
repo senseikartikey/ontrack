@@ -1,6 +1,6 @@
 ---
 name: deploy-check
-description: Pre-deploy sanity check across all layers of OnTrack Newark (lint/build frontend, test backend, check ingestion, verify docs haven't drifted). Use before any devops-engineer-agent deploy.
+description: Pre-deploy sanity check across all layers of OnTrack (lint/build frontend, test backend, check ingestion, verify docs haven't drifted). Use before any devops-engineer-agent deploy.
 ---
 
 # deploy-check
