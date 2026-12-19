@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from config import MIN_TRAINING_ROWS, TEST_HOLDOUT_FRACTION
@@ -90,7 +90,14 @@ def run() -> dict:
         )
 
         if model_mae >= baseline_mae:
-            print("[train_model] model did not beat the baseline -- not writing predictions.")
+            # Clear any predictions left by an earlier model that did win: the
+            # backend prefers ml_predictions whenever a row exists, so leaving
+            # them would keep serving a model that today's data no longer backs.
+            cleared = session.execute(delete(MLPrediction)).rowcount
+            print(
+                "[train_model] model did not beat the baseline -- not writing predictions; "
+                f"cleared {cleared} stale prediction rows."
+            )
             return {
                 "status": "did_not_beat_baseline",
                 "model_mae": model_mae,
