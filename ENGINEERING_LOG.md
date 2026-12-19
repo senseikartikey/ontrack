@@ -13,6 +13,14 @@ Running, dated history of what was built and what was learned. Newest entry on t
 **Lesson**: <what to do differently next time — this is the part worth keeping>
 ```
 
+## 2026-12-19 — Phase 1 reliability: live feed cadence, stale ML predictions, honest empty states
+**Agent**: kartikey
+**Did**: Reviewed production end to end. (1) Added a `concurrency: ingest` group to `ingest.yml` and documented an external `workflow_dispatch` trigger in `infra/README.md`. (2) `backend/routers/lines.py::get_current_risk` now ignores `ml_predictions` rows older than 2 days (`ML_PREDICTION_MAX_AGE`), and `ml/train_model.py` deletes all `ml_predictions` when the model fails to beat the baseline. (3) `/lines/{line}/live`, `/stations` and `/stations/{name}/board` add `feed_updated_at` (latest `trip_updates.collected_at`) when their result is empty; `frontend/lib/feed.ts::emptyLiveMessage` uses it on `/board`, `/dashboard` and the landing-page hero to say "the live feed was last updated N ago" instead of always calling an empty list a quiet window.
+**Issue**: (1) The live board, departures and data-confidence were empty most of the day. (2) `/lines/NEC/predict` served the same LightGBM prediction (840 s, "high") every hour, stamped 2026-08-26.
+**Root cause**: (1) GitHub throttles `schedule:` runs: `ingest.yml`'s `*/5` cron fired every 3-12 hours (about 5 runs a day over Dec 8-19), while every live endpoint only counts the last 30 minutes. (2) `train_model.py` correctly stopped writing once the model stopped beating the baseline (2026-12-19: model MAE 307.3 s vs baseline 262.9 s), but the backend preferred any existing `ml_predictions` row regardless of age, so the last winning run's output was served indefinitely.
+**Fix**: (1) External every-5-minute `workflow_dispatch` trigger (setup in `infra/README.md`), with the cron kept as a fallback. (2) Age check in the backend plus clearing on a losing run, verified with stubbed rows: a 5-hour-old model row is still served, a 115-day-old one falls back to `statistical_baseline`, and with no baseline either the endpoint returns `insufficient_data`. (3) Frontend lint and `next build` pass.
+**Lesson**: "the job succeeded" is not "the job ran when scheduled" -- check run timestamps, not just conclusions. And any precomputed result the API prefers needs an age limit, or a pipeline that correctly stops writing leaves the old answer in place forever.
+
 ---
 
 ## 2026-11-07 — Kept scheduled Actions workflows alive after GitHub's 60-day inactivity warning
