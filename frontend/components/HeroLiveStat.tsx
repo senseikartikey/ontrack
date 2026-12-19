@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getStationBoard, getStations, type Departure, type StationBoard } from "@/lib/api";
+import { emptyLiveMessage } from "@/lib/feed";
 import { colorForLine } from "@/lib/lineColors";
 
 // How many of the currently-reporting stations to sample when picking a
@@ -21,7 +22,7 @@ const MAX_VISIBLE_DEPARTURES = 4;
 type WidgetState =
   | { phase: "loading" }
   | { phase: "error" }
-  | { phase: "empty" } // API reachable, but zero stations currently reporting
+  | { phase: "empty"; feedUpdatedAt?: string | null } // API reachable, but zero stations currently reporting
   | {
       phase: "ready";
       stations: string[];
@@ -65,11 +66,11 @@ export default function HeroLiveStat() {
 
     async function init() {
       try {
-        const { stations } = await getStations();
+        const { stations, feed_updated_at } = await getStations();
         if (cancelled) return;
 
         if (stations.length === 0) {
-          setState({ phase: "empty" });
+          setState({ phase: "empty", feedUpdatedAt: feed_updated_at });
           return;
         }
 
@@ -170,8 +171,10 @@ export default function HeroLiveStat() {
 
         {state.phase === "empty" && (
           <p style={{ color: "var(--paper-dim)" }}>
-            No stations are reporting live departures right now — a quiet window in the
-            data, not a broken board. Check back shortly.
+            {emptyLiveMessage(
+              state.feedUpdatedAt,
+              "No stations are reporting live departures right now — a quiet window in the data, not a broken board. Check back shortly."
+            )}
           </p>
         )}
 
@@ -214,8 +217,10 @@ export default function HeroLiveStat() {
 
             {state.board !== null && state.board.departures.length === 0 && (
               <p style={{ color: "var(--paper-dim)" }}>
-                No departures at {state.board.station} in the last 30 minutes — a quiet
-                window, not a broken board.
+                {emptyLiveMessage(
+                  state.board.feed_updated_at,
+                  `No departures at ${state.board.station} in the last 30 minutes — a quiet window, not a broken board.`
+                )}
               </p>
             )}
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { getStationBoard, getStations, type Departure, type StationBoard } from "@/lib/api";
+import { emptyLiveMessage } from "@/lib/feed";
 import ThemeToggle from "@/components/ThemeToggle";
 import { colorForLine } from "@/lib/lineColors";
 
@@ -22,6 +23,7 @@ export default function BoardPage() {
   const [stations, setStations] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [board, setBoard] = useState<StationBoard | null>(null);
+  const [stationsFeedUpdatedAt, setStationsFeedUpdatedAt] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState(false);
   const [boardError, setBoardError] = useState(false);
 
@@ -29,8 +31,9 @@ export default function BoardPage() {
   // dashboard's getLines().
   useEffect(() => {
     getStations()
-      .then(({ stations }) => {
+      .then(({ stations, feed_updated_at }) => {
         setStations(stations);
+        setStationsFeedUpdatedAt(feed_updated_at);
         if (stations.length > 0) {
           const hub = stations.find((s) => s.toLowerCase().includes("newark penn"));
           setSelected(hub ?? stations[0]);
@@ -122,8 +125,10 @@ export default function BoardPage() {
 
         {!error && stations !== null && stations.length === 0 && (
           <p className="text-[var(--text-secondary)] text-sm max-w-md mb-8">
-            No stations currently reporting traffic right now. This usually just
-            means a quiet window — check back in a few minutes.
+            {emptyLiveMessage(
+              stationsFeedUpdatedAt,
+              "No stations currently reporting traffic right now. This usually just means a quiet window — check back in a few minutes."
+            )}
           </p>
         )}
 
@@ -178,9 +183,10 @@ export default function BoardPage() {
 
             {!boardError && board !== null && board.departures.length === 0 && (
               <p className="px-5 py-8 text-[var(--text-secondary)] text-sm max-w-md">
-                No departures reported at {board.station} in the last 30 minutes.
-                This usually just means a quiet window — check back in a few
-                minutes.
+                {emptyLiveMessage(
+                  board.feed_updated_at,
+                  `No departures reported at ${board.station} in the last 30 minutes. This usually just means a quiet window — check back in a few minutes.`
+                )}
               </p>
             )}
 

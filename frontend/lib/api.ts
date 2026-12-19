@@ -14,6 +14,7 @@ export type LiveStatus = {
   line: string;
   as_of: string;
   trips: LiveTrip[];
+  feed_updated_at?: string | null; // present only when `trips` is empty -- see lib/feed.ts
 };
 
 export type PredictedRisk =
@@ -82,6 +83,7 @@ export type StationBoard = {
   station: string;
   as_of: string;
   departures: Departure[];
+  feed_updated_at?: string | null; // present only when `departures` is empty -- see lib/feed.ts
 };
 
 // Ordered upcoming-stop entry from GET /trips/{trip_id}/upcoming-stops. `scheduled_time`
@@ -164,7 +166,7 @@ export function getAlerts(lineCode: string): Promise<{ alerts: Alert[] }> {
   return apiFetch(`/alerts?line=${encodeURIComponent(lineCode)}`);
 }
 
-export function getStations(): Promise<{ stations: Station[] }> {
+export function getStations(): Promise<{ stations: Station[]; feed_updated_at?: string | null }> {
   return apiFetch("/stations");
 }
 

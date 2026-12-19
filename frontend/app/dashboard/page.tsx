@@ -14,6 +14,7 @@ import {
   type PredictedRisk,
   type Scorecard,
 } from "@/lib/api";
+import { emptyLiveMessage } from "@/lib/feed";
 import ThemeToggle from "@/components/ThemeToggle";
 import DataConfidenceIndicator from "@/components/DataConfidenceIndicator";
 import { colorForLine } from "@/lib/lineColors";
@@ -36,6 +37,7 @@ export default function DashboardPage() {
   const [lines, setLines] = useState<Line[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [trips, setTrips] = useState<LiveTrip[] | null>(null);
+  const [feedUpdatedAt, setFeedUpdatedAt] = useState<string | null | undefined>(undefined);
   const [prediction, setPrediction] = useState<PredictedRisk | null>(null);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
@@ -57,7 +59,10 @@ export default function DashboardPage() {
     function load() {
       getLiveStatus(selected!)
         .then((data) => {
-          if (!cancelled) setTrips(data.trips);
+          if (!cancelled) {
+            setTrips(data.trips);
+            setFeedUpdatedAt(data.feed_updated_at);
+          }
         })
         .catch(() => {
           if (!cancelled) setError(true);
@@ -218,8 +223,10 @@ export default function DashboardPage() {
 
           {trips !== null && trips.length === 0 && (
             <p className="px-5 py-8 text-[var(--text-secondary)] text-sm max-w-md">
-              No trains currently reporting on this line. This usually just means a
-              quiet window between departures — check back in a few minutes.
+              {emptyLiveMessage(
+                feedUpdatedAt,
+                "No trains currently reporting on this line. This usually just means a quiet window between departures — check back in a few minutes."
+              )}
             </p>
           )}
 
