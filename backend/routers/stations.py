@@ -93,7 +93,7 @@ from config import (
 )
 from db import get_db
 from models import Route, Stop, TrackAssignment, TrackPrediction, Trip, TripUpdate, StopTime
-from routers.lines import ON_TIME_THRESHOLD_SECONDS
+from routers.lines import ON_TIME_THRESHOLD_SECONDS, feed_updated_at
 
 router = APIRouter(tags=["stations"])
 
@@ -232,7 +232,11 @@ def list_stations(db: Session = Depends(get_db)):
         .scalars()
         .all()
     )
-    return {"stations": [s for s in rows if s]}
+    stations = [s for s in rows if s]
+    response = {"stations": stations}
+    if not stations:
+        response["feed_updated_at"] = feed_updated_at(db)
+    return response
 
 
 @router.get("/stations/{station_name}/board")
@@ -316,11 +320,14 @@ def get_station_board(station_name: str, db: Session = Depends(get_db)):
     # -cased input.
     resolved_station_name = rows[0].stop_id if rows else station_name
 
-    return {
+    response = {
         "station": resolved_station_name,
         "as_of": datetime.now(timezone.utc),
         "departures": departures,
     }
+    if not departures:
+        response["feed_updated_at"] = feed_updated_at(db)
+    return response
 
 
 def _parse_gtfs_time_to_minutes(value: str | None) -> float | None:

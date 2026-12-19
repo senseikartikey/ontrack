@@ -17,6 +17,9 @@ router = APIRouter(prefix="/lines", tags=["lines"])
 
 LIVE_WINDOW_MINUTES = 30
 
+# ml/train_model.py runs daily (.github/workflows/baseline.yml); allow one missed run.
+ML_PREDICTION_MAX_AGE = timedelta(days=2)
+
 
 @router.get("")
 def list_lines():
@@ -26,6 +29,17 @@ def list_lines():
             for code in RAIL_LINES
         ]
     }
+
+
+def feed_updated_at(db: Session) -> datetime | None:
+    """When the live feed last wrote anything, across every line.
+
+    Live endpoints include this only when their result is empty, so the frontend can
+    tell "a quiet window" (feed fresh, no trains) apart from "the feed itself is
+    behind" (nothing collected recently) -- an empty list alone can't say which.
+    One indexed MAX(collected_at), so it costs a single cheap query.
+    """
+    return db.execute(select(func.max(TripUpdate.collected_at))).scalar()
 
 
 @router.get("/{line}/live")
@@ -64,7 +78,10 @@ def get_live_status(line: str, db: Session = Depends(get_db)):
         }
         for r in rows
     ]
-    return {"line": line, "as_of": datetime.now(timezone.utc), "trips": trips}
+    response = {"line": line, "as_of": datetime.now(timezone.utc), "trips": trips}
+    if not trips:
+        response["feed_updated_at"] = feed_updated_at(db)
+    return response
 
 
 def _risk_level(avg_delay_seconds: float) -> str:
@@ -94,6 +111,11 @@ def get_current_risk(line: str, db: Session, now: datetime | None = None) -> dic
     now = now or datetime.now(timezone.utc)
 
     ml_prediction = db.get(MLPrediction, (line, now.hour, now.weekday()))
+    if ml_prediction is not None and ml_prediction.computed_at < now - ML_PREDICTION_MAX_AGE:
+        # The model retrains daily and only writes when it beats the baseline, so a
+        # row older than this means it has stopped winning: fall back rather than
+        # serve a frozen number as the current risk.
+        ml_prediction = None
     if ml_prediction is not None:
         return {
             "line": line,
