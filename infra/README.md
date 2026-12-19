@@ -3,7 +3,7 @@
 Owned by `devops-engineer-agent`. Scheduled ingestion/compute workflows live in `/.github/workflows/` (GitHub Actions requires them at the repo root, not inside `/infra` itself — this file documents them).
 
 ## Workflows
-- **`ingest.yml`** — every 5 minutes: `poll_weather.py`, `poll_gtfs_rt.py`, `poll_alerts.py`, `poll_track_assignments.py`. The first three verified working against the real APIs as of 2026-08-01; `poll_track_assignments.py` added 2026-08-02, verified against the real NJT RailData `getTrainSchedule` endpoint — see `ENGINEERING_LOG.md`. All four share the same NJT-authenticated (or weather-only) credentials and quota, see the note below.
+- **`ingest.yml`** — every 5 minutes (via the external trigger below; GitHub's own schedule is only a fallback): `poll_weather.py`, `poll_gtfs_rt.py`, `poll_alerts.py`, `poll_track_assignments.py`. The first three verified working against the real APIs as of 2026-08-01; `poll_track_assignments.py` added 2026-08-02, verified against the real NJT RailData `getTrainSchedule` endpoint — see `ENGINEERING_LOG.md`. All four share the same NJT-authenticated (or weather-only) credentials and quota, see the note below.
 - **`static-gtfs.yml`** — weekly: `static_gtfs_loader.py` (the static feed changes rarely).
 - **`baseline.yml`** — daily: `compute_baseline.py`, `train_model.py` (skips itself if there isn't enough data yet), `compute_track_predictions.py` (added 2026-08-02 — recomputes NY Penn track-prediction confidence from `track_assignments` history; the delay distribution and track-usage patterns both shift slowly, so daily is plenty for all three).
 
@@ -12,6 +12,16 @@ Owned by `devops-engineer-agent`. Scheduled ingestion/compute workflows live in 
 
 ## Why 5 minutes, not 60-120s
 The project plan describes 60-120s polling as ideal for a dedicated worker. GitHub Actions' cron has no finer granularity than a minute, and scheduled runs aren't guaranteed to fire exactly on time besides. 5 minutes is the practical floor for this free-tier approach.
+
+## External trigger for `ingest.yml` (GitHub's schedule alone is not enough)
+GitHub throttles `schedule:` runs far below what the cron asks for: in December 2026 the `*/5` schedule actually fired every 3-12 hours (about 5 runs a day instead of 288), so the live board, departures and data-confidence indicator were empty most of the day and the delay history the baseline and model learn from stayed thin. `workflow_dispatch` runs are not throttled the same way, so an external scheduler fires the workflow every 5 minutes through the GitHub API; the `schedule:` entry stays as a fallback. The workflow's `concurrency: ingest` group keeps a slow run and a new trigger from overlapping.
+
+Setup (one-time):
+1. Create a **fine-grained personal access token** limited to this repository only, with **Actions: Read and write** and nothing else.
+2. In the scheduler (e.g. cron-job.org), add a job every 5 minutes: `POST https://api.github.com/repos/senseikartikey/ontrack/actions/workflows/ingest.yml/dispatches`, headers `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, body `{"ref":"master"}`. GitHub answers `204` on success.
+3. Check `gh run list -w ingest.yml` shows `workflow_dispatch` runs about every 5 minutes.
+
+Only token issuance is capped by NJT (10/day, handled by the DB token cache below), not data calls, so 288 runs a day is within quota. Each run takes about 30 s, and Actions minutes are unlimited while the repo is public.
 
 ## Required GitHub repo secrets
 Set these under Settings → Secrets and variables → Actions:

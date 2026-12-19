@@ -10,6 +10,14 @@ on:
     - cron: "*/5 * * * *"
   workflow_dispatch: {}
 
+# GitHub throttles scheduled runs heavily (in practice every 3-12 hours, not every
+# 5 minutes), so an external scheduler also fires this via workflow_dispatch -- see
+# /infra/README.md. Never run two ingests at once; a run already in progress
+# covers the newer trigger, so the queued one waits instead of overlapping.
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
