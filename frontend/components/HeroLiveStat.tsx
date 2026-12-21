@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getStationBoard, getStations, type Departure, type StationBoard } from "@/lib/api";
 import { emptyLiveMessage } from "@/lib/feed";
+import { pickHeroStation, type HeroPick } from "@/lib/heroStation";
 import { colorForLine } from "@/lib/lineColors";
 
 // How many of the currently-reporting stations to sample when picking a
@@ -12,7 +13,6 @@ import { colorForLine } from "@/lib/lineColors";
 // visitor can always switch stations via the select below), and it keeps the
 // number of API calls on page load bounded regardless of how many stations
 // happen to be reporting statewide.
-const CANDIDATE_SAMPLE_SIZE = 8;
 
 // How many departures to show before truncating -- this lives in the hero
 // next to the headline/CTA, it should stay compact, not become a second
@@ -56,48 +56,32 @@ function formatStatus(dep: Departure): { text: string; color: string } {
  * NJT's RailData quota has been exhausted during testing), this shows a
  * calm, honest empty state rather than breaking or rendering nothing.
  */
-export default function HeroLiveStat() {
-  const [state, setState] = useState<WidgetState>({ phase: "loading" });
+function stateFromPick(pick: HeroPick): WidgetState {
+  return pick.kind === "empty"
+    ? { phase: "empty", feedUpdatedAt: pick.feedUpdatedAt }
+    : { phase: "ready", stations: pick.stations, selected: pick.selected, board: pick.board, boardError: false };
+}
 
-  // Initial load: fetch the live-reporting station list, sample a handful of
-  // them for departure counts, and default to the busiest one.
+// `initial` is the server-rendered pick (see app/page.tsx); without it the widget
+// works it out in the browser as before.
+export default function HeroLiveStat({ initial = null }: { initial?: HeroPick | null }) {
+  const [state, setState] = useState<WidgetState>(initial ? stateFromPick(initial) : { phase: "loading" });
+  // Set whenever state already holds the selected station's board (from the server,
+  // or from the sampling below), so the polling effect doesn't fetch it again at once.
+  const skipNextBoardLoad = useRef(initial?.kind === "ready" && initial.board !== null);
+
+  // Initial load when the server couldn't provide one: fetch the live-reporting
+  // station list, sample a handful for departure counts, default to the busiest.
   useEffect(() => {
+    if (initial) return;
     let cancelled = false;
 
     async function init() {
       try {
-        const { stations, feed_updated_at } = await getStations();
+        const pick = await pickHeroStation(await getStations(), (s) => getStationBoard(s));
         if (cancelled) return;
-
-        if (stations.length === 0) {
-          setState({ phase: "empty", feedUpdatedAt: feed_updated_at });
-          return;
-        }
-
-        const sorted = [...stations].sort();
-        const candidates = sorted.slice(0, CANDIDATE_SAMPLE_SIZE);
-        const counts = await Promise.all(
-          candidates.map((s) =>
-            getStationBoard(s)
-              .then((board) => board.departures.length)
-              .catch(() => 0)
-          )
-        );
-
-        let bestIndex = 0;
-        counts.forEach((count, i) => {
-          if (count > counts[bestIndex]) bestIndex = i;
-        });
-
-        if (!cancelled) {
-          setState({
-            phase: "ready",
-            stations: sorted,
-            selected: candidates[bestIndex],
-            board: null,
-            boardError: false,
-          });
-        }
+        skipNextBoardLoad.current = pick.kind === "ready" && pick.board !== null;
+        setState(stateFromPick(pick));
       } catch {
         if (!cancelled) setState({ phase: "error" });
       }
@@ -107,7 +91,7 @@ export default function HeroLiveStat() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initial]);
 
   // Load (and then poll) the selected station's board -- fires immediately on
   // mount/selection-change, then every 30s, same cadence as /board.
@@ -128,7 +112,8 @@ export default function HeroLiveStat() {
         });
     }
 
-    load();
+    if (skipNextBoardLoad.current) skipNextBoardLoad.current = false;
+    else load();
     const interval = setInterval(load, 30_000);
     return () => {
       cancelled = true;

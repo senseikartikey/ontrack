@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import HeroLiveStat from "@/components/HeroLiveStat";
+import type { HeroPick } from "@/lib/heroStation";
 import HeroScene from "@/components/HeroScene";
 import PipelineDiagram from "@/components/PipelineDiagram";
 import TopNav from "@/components/TopNav";
@@ -11,7 +12,7 @@ const fadeUp = {
   show: { opacity: 1, y: 0 },
 };
 
-export default function LandingPage() {
+export default function LandingClient({ heroInitial }: { heroInitial: HeroPick | null }) {
   return (
     <div className="flex-1 flex flex-col section-ink grain">
       {/* Hero -- one monumental image, technical marginalia, extreme type */}
@@ -89,7 +90,7 @@ export default function LandingPage() {
               transition={{ duration: 0.6, delay: 0.5 }}
               className="mt-10 max-w-md"
             >
-              <HeroLiveStat />
+              <HeroLiveStat initial={heroInitial} />
             </motion.div>
           </div>
         </div>

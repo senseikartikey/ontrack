@@ -146,6 +146,20 @@ async function apiFetch<T>(path: string): Promise<T> {
   return res.json();
 }
 
+// Server Components only: fetch through Next's data cache so a prerendered page reuses
+// one backend response for `revalidateSeconds` instead of calling the API per visitor.
+// Returns null on any failure -- a page should still render (and let its client
+// component fetch) rather than fail the build or the request because the API blipped.
+export async function serverFetch<T>(path: string, revalidateSeconds: number): Promise<T | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, { next: { revalidate: revalidateSeconds } });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export function getLines(): Promise<{ lines: Line[] }> {
   return apiFetch("/lines");
 }
@@ -277,6 +291,21 @@ export type DataConfidence = {
   // status is "issues_detected".
   recent_anomalies: DataConfidenceAnomaly[];
 };
+
+// GET /lines/{line}/summary: everything the line dashboard shows in one request. Each
+// section has exactly its own endpoint's shape, or is null if that section failed.
+export type LineSummary = {
+  line: string;
+  live: LiveStatus | null;
+  prediction: PredictedRisk | null;
+  scorecard: Scorecard | null;
+  alerts: Alert[] | null;
+  data_confidence: DataConfidence | null;
+};
+
+export function getLineSummary(lineCode: string): Promise<LineSummary> {
+  return apiFetch(`/lines/${encodeURIComponent(lineCode)}/summary`);
+}
 
 export function getDataConfidence(lineCode: string): Promise<DataConfidence> {
   return apiFetch(`/lines/${encodeURIComponent(lineCode)}/data-confidence`);
