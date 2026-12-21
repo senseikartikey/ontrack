@@ -5,6 +5,10 @@ Owned by `frontend-engineer-agent`. Next.js (App Router, TypeScript, Tailwind) a
 ## Status
 - **Landing page** (`app/page.tsx`): dark/mysterious, monumental-hero register per `docs/landing-page-brief.md` (v4). `HeroScene.tsx` now renders a real, properly-licensed photo (NJ Transit ALP-46 #4655 at Newark Broad Street, CC BY-SA 3.0, credited in-frame) with a dark/desaturated CSS treatment — see the brief's "Imagery" section for the Alstom-photo copyright issue that was flagged and avoided before this one was found. One `--ink` background throughout, one `--signal` amber accent, technical marginalia, a flat top nav, a mono ledger-style pipeline list, an outlined wordmark divider. Fourth design pass overall — see `ENGINEERING_LOG.md` for the full history. Per-line identity colors (`lib/lineColors.ts`) are dashboard-only — a multi-color palette on the landing page would violate v4's own near-monochrome rule. The landing page doesn't follow the light/dark theme toggle (fixed palette); the dashboard still does.
 - **Dashboard** (`app/dashboard/page.tsx`): line picker, live status table (with a small `DataConfidenceIndicator` badge in its header — PRD-v2 Phase 1's data-confidence indicator, honestly flagging when the underlying live feed itself looks unreliable rather than a vague trust score), predicted-risk panel (prefers the v2 ML model over the v1 baseline once one exists), reliability scorecard, and service alerts — all verified against real production data. The data-confidence indicator's `"unknown"` state is real-data-verified (production's genuine current state during an NJT feed outage); its `"ok"`/`"issues_detected"` states are only logic-traced against canned payloads, not visually verified in a browser — see `ENGINEERING_LOG.md`.
+- **Server-prerendered pages**: `/`, `/dashboard` and `/board` are server components (`revalidate = 30`) that fetch through `lib/api.ts`'s `serverFetch` and hand the data to their `*Client.tsx` components, so the HTML arrives with live data and the client then polls. The dashboard uses one `GET /lines/{line}/summary` call per line.
+- **Live board** (`/board`), **Transfers** (`/hub`), **On this train** (`/trips/[tripId]`).
+- **NY Penn tracks** (`/ny-penn`): a posted, live-signal or usual-track call per departure, with measured hit rates. The wording lives in `lib/trackCall.ts`; it refreshes every 30 s.
+- Empty live views use `lib/feed.ts` to say how stale the feed is rather than just "no trains".
 - A Higgsfield AI MCP connection is declared in the repo-root `.mcp.json` (for future AI-generated imagery) but isn't live — needs the user's own approval/credentials.
 
 ## Setup
@@ -13,6 +17,14 @@ npm install
 cp .env.local.example .env.local   # set NEXT_PUBLIC_API_BASE_URL if not localhost:8000
 npm run dev
 ```
+
+## Checks
+```
+npm run lint
+npm run typecheck
+npm test          # node --test over lib/**/*.test.ts
+```
+CI runs all three plus a production build on every push.
 
 ## Known issue
 `npm audit` flags high-severity advisories in `postcss`/`sharp`, pulled in transitively by this Next.js version's build tooling and `eslint-config-next`. These are build-time/image-processing advisories, not runtime-exposed in this app (no user-uploaded images, no untrusted CSS compilation) — `npm audit fix --force` would downgrade Next to a much older major version, which is the wrong fix. Revisit when upgrading Next.js rather than forcing it now.
