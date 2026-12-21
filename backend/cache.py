@@ -40,6 +40,14 @@ _TTL_RULES: list[tuple[re.Pattern[str], int]] = [
 # is open-ended. Expired entries are dropped first, then the oldest.
 _MAX_ENTRIES = 2000
 
+# key -> (expires_at, status, headers, body). Module-level so tests can reset it.
+_STORE: dict[str, tuple[float, int, list[tuple[bytes, bytes]], bytes]] = {}
+
+
+def clear() -> None:
+    """Drop every cached response (used by the test suite between tests)."""
+    _STORE.clear()
+
 
 def _ttl_for(path: str) -> int:
     for pattern, ttl in _TTL_RULES:
@@ -58,8 +66,7 @@ class ResponseCacheMiddleware:
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
-        # key -> (expires_at, status, headers, body)
-        self._store: dict[str, tuple[float, int, list[tuple[bytes, bytes]], bytes]] = {}
+        self._store = _STORE
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] != "GET":

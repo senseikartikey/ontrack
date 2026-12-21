@@ -37,3 +37,14 @@ Then visit http://localhost:8000/docs for interactive API docs (FastAPI auto-gen
 ## Notes
 - `models.py` is a deliberate read-side mirror of `/ingestion/models.py`, not a shared import — see the docstring in that file for why (agent ownership boundaries per `AGENTS.md`). If the DB schema changes, update both.
 - **Deferred, not forgotten**: a per-trip `has_recent_anomaly: bool` field on `GET /lines/{line}/live` (so the dashboard could eventually highlight a specific flaky-looking trip) was considered alongside `/lines/{line}/data-confidence` and deliberately left out of that pass. Reasoning: it would add a join/extra field to an endpoint the frontend already depends on for no current consumer (no UI surfaces it yet — frontend work here is explicitly a separate follow-up per PRD-v2 Phase 1), and `feed_anomalies` is empty in production right now anyway (ingestion outage), so there's nothing real to show today. If/when `frontend-engineer-agent` wants to surface this, the cleanest addition is a `WHERE trip_id IN (...) AND detected_at >= <window>` lookup against `feed_anomalies` joined onto `/live`'s existing trip list — flag this as a response-shape change to brief the frontend on before shipping it.
+
+## Tests
+
+`tests/` runs against a real, throwaway Postgres (the queries rely on Postgres timestamp and text behaviour) and empties every table per test, so it only runs with an explicit `TEST_DATABASE_URL` and refuses anything that looks like the hosted Supabase database:
+
+```
+pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql://postgres@localhost:5432/ontrack_test python -m pytest -q
+```
+
+CI (`.github/workflows/ci.yml`) runs the same suite on every push against a Postgres 16 service container.
