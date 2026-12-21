@@ -75,3 +75,13 @@ jobs:
           python-version: "3.12"
       - name: Syntax check ingestion and ML scripts
         run: python -m compileall -q ingestion ml
+      - name: Install test dependencies
+        # The track-prediction tests are pure (no DB, no pandas/lightgbm), so only
+        # the ingestion requirements plus pytest are needed for both directories.
+        run: pip install -r ingestion/requirements.txt pytest
+      - name: Ingestion tests
+        working-directory: ingestion
+        run: python -m pytest -q tests
+      - name: ML tests
+        working-directory: ml
+        run: python -m pytest -q tests
