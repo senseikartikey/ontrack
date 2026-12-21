@@ -9,9 +9,9 @@ circuits (`circuits`) to the platform track that was eventually posted, keeping
 only entries that pointed to one track at least 95% of the time.
 
 The repository has no license file. OnTrack uses this file with the author's
-personal permission (Kartikey Patel, December 2026). Credit stays in this file,
-in `compute_track_predictions.py`, and on the `/ny-penn` page. Ask the author
-before reusing it anywhere else.
+personal permission (Kartikey Patel, December 2026). Per the author, credit
+belongs on GitHub (this file and `compute_track_predictions.py`), not on the
+website. Ask the author before reusing it anywhere else.
 
 `compute_track_predictions.py` uses it only as a starting point. Once OnTrack's
 own data has at least 5 departures for a coordinate or circuit, that data
