@@ -43,8 +43,12 @@ from sqlalchemy.dialects.postgresql import insert
 from config import (
     NY_PENN_STATION_CODE,
     TRACK_ACCURACY_WINDOW_DAYS,
+    TRACK_COORD_MIN_DEPARTURES,
+    TRACK_COORD_MIN_PURITY,
     TRACK_HISTORY_DAYS,
+    TRACK_LINE_MIN_DEPARTURES,
     TRACK_LINE_TIME_MIN_DEPARTURES,
+    TRACK_LINE_TIME_MIN_THIN,
     TRACK_LINE_TIME_WINDOW_MINUTES,
     TRACK_MIN_SAMPLES_HIGH,
     TRACK_MIN_SAMPLES_LOW,
@@ -53,7 +57,13 @@ from config import (
     TRACK_SHARE_MEDIUM,
 )
 from db import get_session, init_db
-from models import TrackAssignment, TrackMethodAccuracy, TrackPrediction, TrackSignalReading
+from models import (
+    TrackAssignment,
+    TrackCoordinateCodebook,
+    TrackMethodAccuracy,
+    TrackPrediction,
+    TrackSignalReading,
+)
 
 _ET = ZoneInfo("America/New_York")
 # A replayed history call may only use departures from earlier service days.
@@ -79,7 +89,7 @@ class HistoryCall:
     track: str
     share: float
     sample_size: int
-    basis: str  # "train" | "line_time"
+    basis: str  # "train" | "line_time" | "line"
 
 
 def collapse_departures(rows) -> list[Departure]:
@@ -105,10 +115,8 @@ def _circular_minutes(a: int, b: int) -> int:
     return min(diff, 1440 - diff)
 
 
-def _confidence_tier(sample_size: int, top_track_share: float, basis: str) -> str | None:
-    if sample_size < TRACK_MIN_SAMPLES_LOW:
-        return None
-    if basis != "train":
+def _confidence_tier(sample_size: int, top_track_share: float, basis: str) -> str:
+    if basis != "train" or sample_size < TRACK_MIN_SAMPLES_LOW:
         return "low"
     if sample_size >= TRACK_MIN_SAMPLES_HIGH and top_track_share >= TRACK_SHARE_HIGH:
         return "high"
@@ -134,24 +142,33 @@ class HistoryModel:
     def predict(
         self, train_id: str, line: str | None, minute_of_day: int, before: datetime | None = None
     ) -> HistoryCall | None:
+        """Most specific history that has enough departures, in this order:
+        the train itself (>= TRACK_MIN_SAMPLES_LOW), its line around this time
+        (>= TRACK_LINE_TIME_MIN_DEPARTURES), then the thin versions -- the train's
+        own 1-2 departures, a thinner line/time bucket, the line at any time.
+        Everything past the first level is rated "low" by _confidence_tier."""
         own = self._by_train.get(train_id, [])
+        line_deps: list[Departure] = self._by_line.get(line, []) if line else []
         if before is not None:
             own = [d for d in own if d.scheduled_time < before]
-        if len(own) >= TRACK_MIN_SAMPLES_LOW:
-            return self._call(own, "train")
-
-        if not line or line not in self._by_line:
-            return None
-        neighbours = self._by_line[line]
-        if before is not None:
-            neighbours = neighbours[: bisect_left(self._line_times[line], before)]
-        neighbours = [
+            if line_deps:
+                line_deps = line_deps[: bisect_left(self._line_times[line], before)]
+        near = [
             d
-            for d in neighbours
+            for d in line_deps
             if _circular_minutes(d.minute_of_day, minute_of_day) <= TRACK_LINE_TIME_WINDOW_MINUTES
         ]
-        if len(neighbours) >= TRACK_LINE_TIME_MIN_DEPARTURES:
-            return self._call(neighbours, "line_time")
+
+        if len(own) >= TRACK_MIN_SAMPLES_LOW:
+            return self._call(own, "train")
+        if len(near) >= TRACK_LINE_TIME_MIN_DEPARTURES:
+            return self._call(near, "line_time")
+        if own:
+            return self._call(own, "train")
+        if len(near) >= TRACK_LINE_TIME_MIN_THIN:
+            return self._call(near, "line_time")
+        if len(line_deps) >= TRACK_LINE_MIN_DEPARTURES:
+            return self._call(line_deps, "line")
         return None
 
     @staticmethod
@@ -176,10 +193,56 @@ def score_history(model: HistoryModel, targets: list[Departure]) -> tuple[int, i
     return calls, hits
 
 
+def coord_key(lat: float | None, lon: float | None) -> tuple[float, float] | None:
+    if lat is None or lon is None:
+        return None
+    return (round(lat, 4), round(lon, 4))
+
+
+def build_codebook(targets: list[Departure], readings) -> dict[tuple[float, float], tuple[str, int, float]]:
+    """readings: (train_id, scheduled_time, signal_track, latitude, longitude,
+    observed_at). Each departure votes once per coordinate it showed before the
+    board posted; keeps coordinates that clear the departure-count and purity
+    bars. Returns {(lat, lon): (track, departures, purity)}."""
+    posted = {(t.train_id, t.scheduled_time): t for t in targets}
+    seen: set[tuple] = set()
+    votes: dict[tuple[float, float], Counter] = defaultdict(Counter)
+    for train_id, scheduled_time, _, lat, lon, observed_at in readings:
+        t = posted.get((train_id, scheduled_time))
+        key = coord_key(lat, lon)
+        if t is None or key is None or observed_at >= t.first_posted_at:
+            continue
+        if (train_id, scheduled_time, key) in seen:
+            continue
+        seen.add((train_id, scheduled_time, key))
+        votes[key][t.track] += 1
+    book = {}
+    for key, counts in votes.items():
+        total = sum(counts.values())
+        track, top = counts.most_common(1)[0]
+        if total >= TRACK_COORD_MIN_DEPARTURES and top / total >= TRACK_COORD_MIN_PURITY:
+            book[key] = (track, total, top / total)
+    return book
+
+
+def signal_calls(readings, codebook) -> list[tuple[str, datetime, str, datetime]]:
+    """Turns raw readings into (train_id, scheduled_time, track, observed_at) calls:
+    the decoded circuit if any, else the board coordinate's codebook track."""
+    calls = []
+    for train_id, scheduled_time, signal_track, lat, lon, observed_at in readings:
+        track = signal_track
+        if track is None:
+            entry = codebook.get(coord_key(lat, lon))
+            track = entry[0] if entry else None
+        if track:
+            calls.append((train_id, scheduled_time, track, observed_at))
+    return calls
+
+
 def score_signal(targets: list[Departure], readings) -> tuple[int, int, float | None]:
-    """readings: (train_id, scheduled_time, signal_track, observed_at) rows with a
-    decoded signal_track. A call is the last reading before the board posted;
-    lead time is from the first such reading to departure. Returns
+    """readings: (train_id, scheduled_time, track, observed_at) signal calls (see
+    signal_calls). A call is the last reading before the board posted; lead time
+    is from the first such reading to departure. Returns
     (calls, hits, median_lead_minutes)."""
     by_key: dict[tuple[str, datetime], list[tuple[datetime, str]]] = defaultdict(list)
     for train_id, scheduled_time, signal_track, observed_at in readings:
@@ -246,10 +309,10 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
         counts = Counter()
         for train_id, d in latest_by_train.items():
             call = model.predict(train_id, d.line, d.minute_of_day)
-            confidence = call and _confidence_tier(call.sample_size, call.share, call.basis)
-            if not confidence:
+            if call is None:
                 counts["skipped"] += 1
                 continue
+            confidence = _confidence_tier(call.sample_size, call.share, call.basis)
             session.add(
                 TrackPrediction(
                     train_id=train_id,
@@ -274,14 +337,30 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
                 TrackSignalReading.train_id,
                 TrackSignalReading.scheduled_time,
                 TrackSignalReading.signal_track,
+                TrackSignalReading.latitude,
+                TrackSignalReading.longitude,
                 TrackSignalReading.observed_at,
             ).where(
                 TrackSignalReading.station_code == station_code,
-                TrackSignalReading.scheduled_time >= accuracy_start,
-                TrackSignalReading.signal_track.is_not(None),
+                TrackSignalReading.scheduled_time >= history_start,
             )
         ).all()
-        s_calls, s_hits, s_lead = score_signal(targets, readings)
+        # Learned from the full history window, then scored on the recent one --
+        # coordinate calls are therefore partly in-sample until the codebook has
+        # weeks of data behind it; circuit calls never are.
+        codebook = build_codebook(posted, readings)
+        session.execute(
+            delete(TrackCoordinateCodebook).where(TrackCoordinateCodebook.station_code == station_code)
+        )
+        for (lat, lon), (track, n, purity) in codebook.items():
+            session.add(
+                TrackCoordinateCodebook(
+                    station_code=station_code, latitude=lat, longitude=lon, track=track,
+                    departures=n, purity=purity, computed_at=now,
+                )
+            )
+        recent = [r for r in readings if r.scheduled_time >= accuracy_start]
+        s_calls, s_hits, s_lead = score_signal(targets, signal_calls(recent, codebook))
         _upsert_accuracy(session, station_code, "signal", len(targets), s_calls, s_hits, s_lead, now)
 
     def pct(hits, calls):
@@ -289,8 +368,9 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
 
     print(
         f"[compute_track_predictions] station={station_code}: {len(departures)} departures "
-        f"in {TRACK_HISTORY_DAYS}d ({len(posted)} posted); wrote {counts['train']} per-train "
-        f"+ {counts['line_time']} line/time predictions, skipped {counts['skipped']}"
+        f"in {TRACK_HISTORY_DAYS}d ({len(posted)} posted); predictions: {counts['train']} per-train, "
+        f"{counts['line_time']} line/time, {counts['line']} line, {counts['skipped']} with no "
+        f"history; codebook: {len(codebook)} board coordinates"
     )
     print(
         f"[compute_track_predictions] last {TRACK_ACCURACY_WINDOW_DAYS}d, {len(targets)} posted "
@@ -298,7 +378,8 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
         + (f", signal median lead {s_lead:.0f} min" if s_lead is not None else "")
     )
     return {
-        "predictions": counts["train"] + counts["line_time"],
+        "predictions": counts["train"] + counts["line_time"] + counts["line"],
+        "codebook": len(codebook),
         "history": (h_calls, h_hits),
         "signal": (s_calls, s_hits, s_lead),
     }

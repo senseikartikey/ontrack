@@ -200,3 +200,24 @@ class TrackMethodAccuracy(Base):
     hits: Mapped[int] = mapped_column(Integer)
     median_lead_minutes: Mapped[float] = mapped_column(Float, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackCoordinateCodebook(Base):
+    """
+    Learned by compute_track_predictions.py from our own track_signal_readings:
+    which NY Penn board-row GPS coordinate (rounded to 4 dp) means which platform
+    track. Replaced wholesale each run; only coordinates that matched the posted
+    track on >= TRACK_COORD_MIN_DEPARTURES departures with >= TRACK_COORD_MIN_PURITY
+    agreement are kept. /backend uses it to turn a live board coordinate into a
+    "signal" track call.
+    """
+
+    __tablename__ = "track_coordinate_codebook"
+
+    station_code: Mapped[str] = mapped_column(String, primary_key=True)
+    latitude: Mapped[float] = mapped_column(Float, primary_key=True)
+    longitude: Mapped[float] = mapped_column(Float, primary_key=True)
+    track: Mapped[str] = mapped_column(String)
+    departures: Mapped[int] = mapped_column(Integer)
+    purity: Mapped[float] = mapped_column(Float)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

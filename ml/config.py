@@ -58,6 +58,16 @@ TRACK_HISTORY_DAYS = 60
 # Never rated above "low" -- it describes the line's habits, not this train's.
 TRACK_LINE_TIME_WINDOW_MINUTES = 30
 TRACK_LINE_TIME_MIN_DEPARTURES = 10
+# Last-resort fallbacks so every train with any relevant history gets a guess
+# (always "low"): its own 1-2 departures, a thinner line/time bucket, the line
+# at any time.
+TRACK_LINE_TIME_MIN_THIN = 3
+TRACK_LINE_MIN_DEPARTURES = 5
+# Board-coordinate codebook: a (lat, lon) on a NY Penn board row maps to a track
+# only once it has preceded that posted track on at least this many distinct
+# departures, and at least this share of the time.
+TRACK_COORD_MIN_DEPARTURES = 5
+TRACK_COORD_MIN_PURITY = 0.95
 # Accuracy of each method is scored over this many most recent days.
 TRACK_ACCURACY_WINDOW_DAYS = 14
 
