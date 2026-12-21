@@ -129,6 +129,10 @@ class TrackPrediction(Base):
     confidence: Mapped[str] = mapped_column(String)  # "high" | "medium" | "low"
     sample_size: Mapped[int] = mapped_column(Integer)
     top_track_share: Mapped[float] = mapped_column(Float)
+    # "train" (this train number's own past departures) or "line_time" (same line,
+    # departing within +/-30 min, when the train itself has too little history).
+    # Added after the table existed -- see db.py's init_db for the in-place ALTER.
+    basis: Mapped[str] = mapped_column(String, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -154,4 +158,45 @@ class MLPrediction(Base):
     mae_seconds: Mapped[float] = mapped_column(Float)
     baseline_mae_seconds: Mapped[float] = mapped_column(Float)
     sample_size: Mapped[int] = mapped_column(Integer)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackSignalReading(Base):
+    """Read-side mirror of /ingestion/models.py's TrackSignalReading."""
+
+    __tablename__ = "track_signal_readings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    station_code: Mapped[str] = mapped_column(String)
+    train_id: Mapped[str] = mapped_column(String)
+    scheduled_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    circuit: Mapped[str] = mapped_column(String, nullable=True)
+    signal_track: Mapped[str] = mapped_column(String, nullable=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float] = mapped_column(Float, nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackMethodAccuracy(Base):
+    """
+    How often each NY Penn track method was right over the last
+    TRACK_ACCURACY_WINDOW_DAYS, scored by compute_track_predictions.py against the
+    track NJ Transit eventually posted. One row per (station_code, method):
+      - "signal": the live circuit reading taken before the board posted.
+      - "history": the historical pick, replayed using only earlier service days.
+    `departures` is every posted departure in the window, `calls` how many the
+    method made a call for (coverage = calls / departures), `hits` how many of
+    those calls matched. The backend shows these numbers instead of a made-up
+    confidence, so a method that stops working says so.
+    """
+
+    __tablename__ = "track_method_accuracy"
+
+    station_code: Mapped[str] = mapped_column(String, primary_key=True)
+    method: Mapped[str] = mapped_column(String, primary_key=True)
+    window_days: Mapped[int] = mapped_column(Integer)
+    departures: Mapped[int] = mapped_column(Integer)
+    calls: Mapped[int] = mapped_column(Integer)
+    hits: Mapped[int] = mapped_column(Integer)
+    median_lead_minutes: Mapped[float] = mapped_column(Float, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

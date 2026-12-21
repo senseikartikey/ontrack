@@ -40,11 +40,26 @@ TEST_HOLDOUT_FRACTION = 0.2
 # Below TRACK_MIN_SAMPLES_LOW, no row is written at all -- insufficient data, not a
 # fabricated low-confidence guess (same honesty convention as MIN_SAMPLES_THRESHOLD/
 # MIN_TRAINING_ROWS above).
+#
+# Counts are distinct past *departures* (one per train_id + scheduled_time), not
+# raw track_assignments rows: the poller re-records the same departure on many
+# cycles, and counting rows made one trip look like several.
 TRACK_MIN_SAMPLES_LOW = 3
 TRACK_MIN_SAMPLES_MEDIUM = 5
 TRACK_MIN_SAMPLES_HIGH = 10
 TRACK_SHARE_MEDIUM = 0.4
 TRACK_SHARE_HIGH = 0.7
+
+# Only the last 60 days count (the window Clever Commute and TrackRat both use):
+# NY Penn track patterns drift with timetable changes and Amtrak work.
+TRACK_HISTORY_DAYS = 60
+# Fallback for a train with too little history of its own: same line, departing
+# within this many minutes of the same time of day, at least this many departures.
+# Never rated above "low" -- it describes the line's habits, not this train's.
+TRACK_LINE_TIME_WINDOW_MINUTES = 30
+TRACK_LINE_TIME_MIN_DEPARTURES = 10
+# Accuracy of each method is scored over this many most recent days.
+TRACK_ACCURACY_WINDOW_DAYS = 14
 
 # NJT RailData's 2-character station code for New York Penn Station -- see
 # ingestion/models.py's TrackAssignment docstring for the full station-identifier-

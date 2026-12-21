@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from config import DATABASE_URL
@@ -12,6 +12,12 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    # create_all never alters a table that already exists; columns added to an
+    # existing /ml-owned table go here, idempotently.
+    with engine.begin() as conn:
+        conn.execute(
+            text("ALTER TABLE track_predictions ADD COLUMN IF NOT EXISTS basis VARCHAR")
+        )
 
 
 @contextmanager
