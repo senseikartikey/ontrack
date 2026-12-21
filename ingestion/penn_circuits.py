@@ -19,8 +19,8 @@ circuits; route/points indications ("...R", "...N", ...) decode to nothing,
 except "AA-145R", which is where a set standing on platform 1 is reported.
 
 Credit: the rule was worked out and published by dknowles2/ha-njtransit
-(Apache-2.0, custom_components/njtransit/api/circuits.py), and independently by
-jkatdare/BeatTheBoard's README (e.g. AA-A180TK -> 4, JO-AJO16TK -> 6). This is a
+(Apache-2.0, custom_components/njtransit/api/circuits.py), and confirmed
+independently by another NY Penn tracker (e.g. AA-A180TK -> 4, JO-AJO16TK -> 6). This is a
 fresh implementation of that published rule, not a copy of either project's code.
 OnTrack measures its own hit rate against posted tracks
 (ml/compute_track_predictions.py -> track_method_accuracy), so if Amtrak ever

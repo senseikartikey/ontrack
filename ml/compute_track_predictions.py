@@ -11,7 +11,7 @@ Two methods exist, and this module is honest about which one actually works:
    only scores it: for every posted departure in the last
    TRACK_ACCURACY_WINDOW_DAYS, the last decoded reading taken *before* the board
    posted is compared to the posted track. Third-party tools using this signal
-   publish ~98% accuracy at a median ~28 min before departure (BeatTheBoard).
+   publish ~98% accuracy at a median ~28 min before departure.
 
 2. "history" -- the fallback for trains not yet on a platform circuit. Grouped
    per exact train number, Clever Commute style, over the last
@@ -196,8 +196,8 @@ def score_history(model: HistoryModel, targets: list[Departure]) -> tuple[int, i
     return calls, hits
 
 
-SEED_CODEBOOK_PATH = Path(__file__).resolve().parent / "data" / "beattheboard_codebook.json"
-SEED_SOURCE = "beattheboard"
+SEED_CODEBOOK_PATH = Path(__file__).resolve().parent / "data" / "seed_codebook.json"
+SEED_SOURCE = "seed"
 
 
 def coord_key(lat: float | None, lon: float | None) -> tuple[float, float] | None:
@@ -213,11 +213,11 @@ class BookEntry:
     track: str
     observations: int
     purity: float
-    source: str  # "beattheboard" (seed) | "ontrack" (learned from our own data)
+    source: str  # "seed" | "ontrack" (learned from our own data)
 
 
 def load_seed_codebooks(path: Path = SEED_CODEBOOK_PATH):
-    """BeatTheBoard's published codebook (used with the author's permission; see
+    """A third-party NY Penn codebook (used with the author's permission; see
     data/README.md). Returns (coordinate_book, circuit_book)."""
     if not path.exists():
         return {}, {}
@@ -399,7 +399,7 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
                 TrackSignalReading.scheduled_time >= history_start,
             )
         ).all()
-        # Seeded from BeatTheBoard's codebook, then corrected by our own posted
+        # Seeded from data/seed_codebook.json, then corrected by our own posted
         # tracks over the history window. Accuracy is scored on the recent window;
         # learned entries are partly in-sample there, seed entries are not.
         seed_coords, seed_circuits = load_seed_codebooks()

@@ -635,7 +635,7 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     ):
         signal_by_key.setdefault((reading.train_id, reading.scheduled_time), reading)
 
-    # Both codebooks are /ml's: seeded from BeatTheBoard, corrected by our data.
+    # Both codebooks are /ml's: seeded from a third-party codebook, corrected by our data.
     coord_book = {
         (round(c.latitude, 5), round(c.longitude, 5)): c.track
         for c in db.execute(

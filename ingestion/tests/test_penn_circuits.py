@@ -9,7 +9,7 @@ from poll_track_assignments import _signal_readings
 @pytest.mark.parametrize(
     "circuit,track",
     [
-        ("AA-A180TK", "4"),  # BeatTheBoard's published example
+        ("AA-A180TK", "4"),  # independently published example
         ("JO-AJO16TK", "6"),  # ditto, the letterless JO form
         ("JO-AJO13ATK", "9"),
         ("JO-AJO13BTK", "9"),

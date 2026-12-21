@@ -205,7 +205,7 @@ class TrackMethodAccuracy(Base):
 class TrackCoordinateCodebook(Base):
     """
     Which NY Penn board-row GPS coordinate (rounded to 5 dp) means which platform
-    track. Seeded from BeatTheBoard's codebook, then corrected by our own
+    track. Seeded from data/seed_codebook.json, then corrected by our own
     track_signal_readings: once a coordinate has >= TRACK_COORD_MIN_DEPARTURES of
     our departures, it is kept only at >= TRACK_COORD_MIN_PURITY agreement.
     Replaced wholesale each run by compute_track_predictions.py. /backend uses it
@@ -220,7 +220,7 @@ class TrackCoordinateCodebook(Base):
     track: Mapped[str] = mapped_column(String)
     departures: Mapped[int] = mapped_column(Integer)
     purity: Mapped[float] = mapped_column(Float)
-    # "beattheboard" (seed, see data/README.md) | "ontrack" (learned). Added after
+    # "seed" (see data/README.md) | "ontrack" (learned). Added after
     # the table existed -- see db.py's init_db.
     source: Mapped[str] = mapped_column(String, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -229,7 +229,7 @@ class TrackCoordinateCodebook(Base):
 class TrackCircuitCodebook(Base):
     """
     Exact signal-circuit -> NY Penn platform track lookup, seeded from
-    BeatTheBoard's published codebook (with the author's permission; see
+    a third-party codebook (used with the author's permission; see
     data/README.md) and corrected by our own posted tracks, same rules as
     TrackCoordinateCodebook. Checked before the 22 - n circuit rule, so it also
     covers circuits the rule can't decode (e.g. route indications at platform 1-4).

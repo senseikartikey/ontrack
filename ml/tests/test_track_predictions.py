@@ -125,20 +125,20 @@ def test_learned_codebook_keeps_pure_keys_and_drops_contradicted_seeds():
         readings += [_reading(a, (40.7511, -73.9948)), _reading(a, (40.7511, -73.9948), minutes_before=20)]
         readings += [_reading(b, (40.7499, -73.9922))]
     seed = {
-        (40.7499, -73.9922): BookEntry("11", 3329, 0.999, "beattheboard"),
-        (40.7506, -73.9939): BookEntry("13", 5211, 1.0, "beattheboard"),  # we never saw it
+        (40.7499, -73.9922): BookEntry("11", 3329, 0.999, "seed"),
+        (40.7506, -73.9939): BookEntry("13", 5211, 1.0, "seed"),  # we never saw it
     }
     book = merge_codebook(seed, learn_votes(targets, readings, lambda r: (r[4], r[5]) if r[4] else None))
 
     assert book[(40.7511, -73.9948)] == BookEntry("1", 6, 1.0, "ontrack")  # one vote per departure
     assert (40.7499, -73.9922) not in book  # our own data contradicts the seed
-    assert book[(40.7506, -73.9939)].source == "beattheboard"  # untouched seed stays
+    assert book[(40.7506, -73.9939)].source == "seed"  # untouched seed stays
 
 
 def test_signal_call_order_circuit_book_then_rule_then_coordinates():
     d = dep("3201", 0, "4")
-    coords = {(40.7511, -73.9948): BookEntry("1", 9, 1.0, "beattheboard")}
-    circuits = {"AA-A91TK": BookEntry("13", 26, 1.0, "beattheboard")}
+    coords = {(40.7511, -73.9948): BookEntry("1", 9, 1.0, "seed")}
+    circuits = {"AA-A91TK": BookEntry("13", 26, 1.0, "seed")}
     calls = signal_calls(
         [
             _reading(d, (40.7511, -73.9948), circuit="aa-a91tk"),  # circuit book wins

@@ -287,7 +287,7 @@ class TrackCoordinateCodebook(Base):
 
 class TrackCircuitCodebook(Base):
     """Read-side mirror of /ml's TrackCircuitCodebook: exact signal circuit -> NY
-    Penn platform track, seeded from BeatTheBoard and corrected by our data."""
+    Penn platform track, seeded from a third-party codebook and corrected by our data."""
 
     __tablename__ = "track_circuit_codebook"
 
