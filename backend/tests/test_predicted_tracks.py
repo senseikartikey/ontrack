@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from models import (
     TrackAssignment,
+    TrackCircuitCodebook,
     TrackCoordinateCodebook,
     TrackMethodAccuracy,
     TrackPrediction,
@@ -104,3 +105,20 @@ def test_a_known_board_coordinate_is_a_signal_call(client, session):
         for d in client.get("/stations/NY/predicted-tracks").json()["departures"]
     }
     assert calls == {"3201": ("1", "signal"), "3203": ("10", "history")}
+
+
+def test_circuit_codebook_covers_circuits_the_rule_cannot(client, session):
+    row = board("3201", 18)
+    session.add(row)
+    session.add_all([
+        signal(row, None, circuit="AA-A91TK", gps=(40.7511, -73.9948)),
+        TrackCircuitCodebook(station_code="NY", circuit="AA-A91TK", track="13", observations=26,
+                             purity=1.0, source="beattheboard", computed_at=NOW),
+        TrackCoordinateCodebook(station_code="NY", latitude=40.7511, longitude=-73.9948,
+                                track="1", departures=40, purity=0.99, source="beattheboard",
+                                computed_at=NOW),
+    ])
+    session.commit()
+
+    [dep] = client.get("/stations/NY/predicted-tracks").json()["departures"]
+    assert (dep["track"], dep["source"]) == ("13", "signal")

@@ -271,7 +271,7 @@ class TrackMethodAccuracy(Base):
 
 class TrackCoordinateCodebook(Base):
     """Read-side mirror of /ml's TrackCoordinateCodebook: which NY Penn board-row
-    GPS coordinate (4 dp) means which platform track, learned from our own data."""
+    GPS coordinate (5 dp) means which platform track, learned from our own data."""
 
     __tablename__ = "track_coordinate_codebook"
 
@@ -281,6 +281,22 @@ class TrackCoordinateCodebook(Base):
     track: Mapped[str] = mapped_column(String)
     departures: Mapped[int] = mapped_column(Integer)
     purity: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String, nullable=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackCircuitCodebook(Base):
+    """Read-side mirror of /ml's TrackCircuitCodebook: exact signal circuit -> NY
+    Penn platform track, seeded from BeatTheBoard and corrected by our data."""
+
+    __tablename__ = "track_circuit_codebook"
+
+    station_code: Mapped[str] = mapped_column(String, primary_key=True)
+    circuit: Mapped[str] = mapped_column(String, primary_key=True)
+    track: Mapped[str] = mapped_column(String)
+    observations: Mapped[int] = mapped_column(Integer)
+    purity: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

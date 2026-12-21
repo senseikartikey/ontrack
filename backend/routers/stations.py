@@ -97,6 +97,7 @@ from models import (
     Stop,
     StopTime,
     TrackAssignment,
+    TrackCircuitCodebook,
     TrackCoordinateCodebook,
     TrackMethodAccuracy,
     TrackPrediction,
@@ -545,7 +546,8 @@ PREDICTED_TRACKS_DISCLAIMER = (
     "Only a track with source \"posted\" is official: it is what NJ Transit's board "
     "shows. A \"signal\" track is read before the board posts, either from the signal "
     "circuit the train set is standing on or from the fixed per-track GPS coordinate "
-    "NJ Transit puts on the board row early (learned from OnTrack's own history); it "
+    "NJ Transit puts on the board row early, using BeatTheBoard's codebook (by "
+    "permission) corrected by OnTrack's own history; it "
     "is right most of the time but can change if the train is moved. A \"history\" track is "
     "only this train's (or its line's) most common recent track, which at NY Penn is "
     "right far less often. The accuracy figures are measured by OnTrack against "
@@ -634,24 +636,34 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     ):
         signal_by_key.setdefault((reading.train_id, reading.scheduled_time), reading)
 
-    codebook = {
-        (round(c.latitude, 4), round(c.longitude, 4)): c.track
+    # Both codebooks are /ml's: seeded from BeatTheBoard, corrected by our data.
+    coord_book = {
+        (round(c.latitude, 5), round(c.longitude, 5)): c.track
         for c in db.execute(
             select(TrackCoordinateCodebook).where(
                 TrackCoordinateCodebook.station_code == normalized_code
             )
         ).scalars()
     }
+    circuit_book = {
+        c.circuit: c.track
+        for c in db.execute(
+            select(TrackCircuitCodebook).where(TrackCircuitCodebook.station_code == normalized_code)
+        ).scalars()
+    }
 
     def reading_track(reading: TrackSignalReading | None) -> str | None:
-        # A decoded circuit first, else the board coordinate's learned track.
+        # Same order as /ml's signal_calls: circuit codebook, the 22 - n circuit
+        # rule (signal_track), then the board coordinate codebook.
         if reading is None:
             return None
+        if reading.circuit and reading.circuit.strip().upper() in circuit_book:
+            return circuit_book[reading.circuit.strip().upper()]
         if reading.signal_track:
             return reading.signal_track
         if reading.latitude is None or reading.longitude is None:
             return None
-        return codebook.get((round(reading.latitude, 4), round(reading.longitude, 4)))
+        return coord_book.get((round(reading.latitude, 5), round(reading.longitude, 5)))
 
     predictions_by_train: dict[str, TrackPrediction] = {}
     train_ids = {d.train_id for d in departures}
