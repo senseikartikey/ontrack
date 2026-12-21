@@ -55,8 +55,9 @@ from sqlalchemy import select
 
 from config import TRACK_ASSIGNMENT_STATIONS
 from db import get_session, init_db
-from models import TrackAssignment
+from models import TrackAssignment, TrackSignalReading
 from njt_client import NJTransitRailClient
+from penn_circuits import decode_ny_penn_track
 
 # Same NJT local-timestamp format/timezone as poll_gtfs_rt.py's SCHED_DEP_TIME --
 # getTrainSchedule's SCHED_DEP_DATE uses the identical "02-Aug-2026 05:28:15 AM"
@@ -70,6 +71,14 @@ _NJT_TIME_FORMAT = "%d-%b-%Y %I:%M:%S %p"
 # for "NY" specifically: proves the logging mechanism is alive and still seeing
 # genuinely empty tracks, not that polling silently stopped).
 MIN_REOBSERVE_INTERVAL = timedelta(minutes=30)
+
+# Live signal readings (see penn_circuits.py) are taken for NY Penn departures
+# with no posted track yet, scheduled within this window. A set usually reaches
+# its platform circuit 20-30 min before departure; 90 min covers early arrivals,
+# and the 15 min of past grace covers late-running trains still on the board.
+NY_PENN_STATION_CODE = "NY"
+SIGNAL_WINDOW_AHEAD = timedelta(minutes=90)
+SIGNAL_WINDOW_PAST = timedelta(minutes=15)
 
 
 def _parse_njt_time(value: str | None) -> datetime | None:
@@ -151,6 +160,61 @@ def _should_insert(prior: TrackAssignment | None, new_track: str | None, now: da
     return now - prior.observed_at >= MIN_REOBSERVE_INTERVAL
 
 
+def _to_float(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _signal_readings(items: list[dict], vehicles: list[dict], now: datetime) -> list[dict]:
+    """Pairs each unposted, upcoming NY Penn board item with its live vehicle
+    (getVehicleData's ID is the same train number as the board's TRAIN_ID) and
+    decodes that vehicle's circuit. Trains not in the vehicle feed get no row:
+    no reading is not the same as "not on a platform"."""
+    by_train = {str(v.get("ID") or "").strip(): v for v in vehicles}
+    readings = []
+    for i in items:
+        if i["track"] is not None:
+            continue
+        if not (now - SIGNAL_WINDOW_PAST <= i["scheduled_time"] <= now + SIGNAL_WINDOW_AHEAD):
+            continue
+        vehicle = by_train.get(i["train_id"])
+        if vehicle is None:
+            continue
+        circuit = _normalize(vehicle.get("ICS_TRACK_CKT"))
+        readings.append(
+            {
+                "train_id": i["train_id"],
+                "scheduled_time": i["scheduled_time"],
+                "circuit": circuit,
+                "signal_track": decode_ny_penn_track(circuit),
+                "latitude": _to_float(vehicle.get("LATITUDE")),
+                "longitude": _to_float(vehicle.get("LONGITUDE")),
+            }
+        )
+    return readings
+
+
+def _record_signal_readings(session, client, items: list[dict], now: datetime) -> int:
+    try:
+        vehicles = client.get_vehicle_data()
+    except Exception as e:  # noqa: BLE001 -- the board rows are already logged; don't lose them
+        print(f"[poll_track_assignments] NY signal readings skipped: {e}")
+        return 0
+    readings = _signal_readings(items, vehicles or [], now)
+    for r in readings:
+        session.add(
+            TrackSignalReading(station_code=NY_PENN_STATION_CODE, observed_at=now, **r)
+        )
+    decoded = sum(1 for r in readings if r["signal_track"])
+    print(
+        f"[poll_track_assignments] NY signal: {len(readings)} unposted departures in "
+        f"the vehicle feed, {decoded} on a decodable platform circuit"
+    )
+    return len(readings)
+
+
 def run() -> int:
     init_db()
     client = NJTransitRailClient()
@@ -199,6 +263,9 @@ def run() -> int:
                 # appears twice in one response -- avoids a redundant duplicate
                 # insert within a single poll cycle.
                 latest_by_key[key] = row
+
+            if station_code == NY_PENN_STATION_CODE:
+                _record_signal_readings(session, client, items, now)
 
     print(
         f"[poll_track_assignments] polled {stations_ok}/{len(TRACK_ASSIGNMENT_STATIONS)} "

@@ -204,3 +204,34 @@ class TrackAssignment(Base):
     track: Mapped[str] = mapped_column(String, nullable=True)
     scheduled_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class TrackSignalReading(Base):
+    """
+    One poll's live signal reading for a New York Penn departure whose track isn't
+    posted yet: the train's raw getVehicleData circuit (ICS_TRACK_CKT) and the
+    platform track it decodes to (penn_circuits.decode_ny_penn_track), keyed to the
+    same (station_code, train_id, scheduled_time) departure as track_assignments.
+
+    Written by poll_track_assignments.py every ingest cycle, only while the board
+    still shows no track -- once NJT posts it, the board itself is the answer.
+    The raw circuit and coordinates are kept even when they decode to nothing, so
+    the rule can be re-checked (and new circuits learned) from our own history.
+    ml/compute_track_predictions.py scores these readings against the track that
+    was eventually posted, which is what the "signal" accuracy figure comes from.
+    """
+
+    __tablename__ = "track_signal_readings"
+    __table_args__ = (
+        Index("ix_track_signal_lookup", "station_code", "train_id", "scheduled_time"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    station_code: Mapped[str] = mapped_column(String)
+    train_id: Mapped[str] = mapped_column(String)
+    scheduled_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    circuit: Mapped[str] = mapped_column(String, nullable=True)
+    signal_track: Mapped[str] = mapped_column(String, nullable=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float] = mapped_column(Float, nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
