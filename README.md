@@ -88,7 +88,7 @@ Each layer has its own README with exact steps:
 - **ingestion and ml:** a syntax check plus their unit tests (circuit decoding, track history, codebooks, accuracy scoring).
 
 ## Credits
-The NY Penn signal-circuit rule (`platform = 22 - n`) was published by [dknowles2/ha-njtransit](https://github.com/dknowles2/ha-njtransit) (Apache-2.0). The NY Penn coordinate and circuit codebook comes from [jkatdare/BeatTheBoard](https://github.com/jkatdare/BeatTheBoard), used with the author's permission. See [`ml/data/README.md`](ml/data/README.md).
+The NY Penn signal-circuit rule (`platform = 22 - n`) was published by [dknowles2/ha-njtransit](https://github.com/dknowles2/ha-njtransit) (Apache-2.0).
 
 ## What's next
 - **Faster NY Penn polling:** an always-on poller (seconds instead of 5 minutes) would make live-signal calls earlier and cover more trains.

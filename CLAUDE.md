@@ -60,7 +60,7 @@ Running history of what was built and what broke: see [`ENGINEERING_LOG.md`](ENG
 **Live and deployed (as of 2026-12-21).** Frontend: https://ontrack-rail.vercel.app (Vercel). API: https://ontrack-api-ffei.onrender.com (Render, Virginia, next to Supabase us-east-1). Repo: [github.com/senseikartikey/ontrack](https://github.com/senseikartikey/ontrack).
 
 - **Ingestion**: every 5 min. GitHub's cron is throttled, so cron-job.org fires `ingest.yml` via `workflow_dispatch`; see `infra/README.md`. The NJT token is cached in the DB (10 `getToken`/day limit).
-- **ML (daily)**: the delay baseline is served. The LightGBM model retrains daily but currently loses to the baseline, so it writes nothing. NY Penn track predictions: history picks, circuit/coordinate codebooks (seeded from BeatTheBoard with the author's permission, corrected by our own data), and measured accuracy per method.
+- **ML (daily)**: the delay baseline is served. The LightGBM model retrains daily but currently loses to the baseline, so it writes nothing. NY Penn track predictions: history picks, circuit/coordinate codebooks (seeded from a third-party codebook used with permission, corrected by our own data), and measured accuracy per method.
 - **Backend**: read-only, with a response cache; `/lines/{line}/summary` serves the dashboard in one call; `/stations/{code}/predicted-tracks` returns posted → live signal → history calls.
 - **Frontend**: `/`, `/dashboard` and `/board` are server-prerendered with live data; `/ny-penn` shows track calls with measured hit rates.
 - **CI**: `.github/workflows/ci.yml` runs backend pytest (Postgres service), frontend lint/typecheck/tests/build, and ingestion + ml unit tests.
