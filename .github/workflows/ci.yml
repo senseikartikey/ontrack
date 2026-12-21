@@ -1,0 +1,77 @@
+name: CI
+
+# Runs on every push and pull request: backend tests against a real Postgres,
+# frontend lint/typecheck/tests/build, and a syntax check of the scheduled
+# ingestion and ML scripts. Deploys (Vercel, Render) are triggered separately by
+# their own Git integrations; this is the signal for whether a commit is sound.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ontrack_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # matches infra/render.yaml's PYTHON_VERSION
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Tests (throwaway Postgres service, never the hosted database)
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ontrack_test
+        run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24" # node --test runs the .ts unit tests directly
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build
+        # No backend in CI: pages that prerender live data must still build, falling
+        # back to client-side fetching (lib/api.ts::serverFetch returns null).
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:9
+        run: npm run build
+
+  pipelines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax check ingestion and ML scripts
+        run: python -m compileall -q ingestion ml
