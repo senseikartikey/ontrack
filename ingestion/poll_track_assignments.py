@@ -208,9 +208,21 @@ def _record_signal_readings(session, client, items: list[dict], now: datetime) -
             TrackSignalReading(station_code=NY_PENN_STATION_CODE, observed_at=now, **r)
         )
     decoded = sum(1 for r in readings if r["signal_track"])
+    waiting = [
+        i["train_id"]
+        for i in items
+        if i["track"] is None
+        and now - SIGNAL_WINDOW_PAST <= i["scheduled_time"] <= now + SIGNAL_WINDOW_AHEAD
+    ]
+    penn_circuits = sorted(
+        {str(v.get("ICS_TRACK_CKT")) for v in vehicles or [] if str(v.get("ICS_TRACK_CKT", "")).startswith(("AA-", "JO-"))}
+    )
     print(
-        f"[poll_track_assignments] NY signal: {len(readings)} unposted departures in "
-        f"the vehicle feed, {decoded} on a decodable platform circuit"
+        f"[poll_track_assignments] NY signal: {len(waiting)} unposted departures due, "
+        f"{len(readings)} found in the vehicle feed ({len(vehicles or [])} vehicles), "
+        f"{decoded} on a decodable platform circuit; due train ids {waiting[:8]}, "
+        f"vehicle ids {[str(v.get('ID')) for v in (vehicles or [])[:8]]}, "
+        f"A/JO circuits seen {penn_circuits[:10]}"
     )
     return len(readings)
 
