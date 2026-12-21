@@ -40,29 +40,37 @@ def test_unknown_circuits_decode_to_nothing(circuit):
 NOW = datetime(2026, 12, 20, 17, 0, tzinfo=timezone.utc)
 
 
-def _item(train_id, minutes, track=None):
-    return {"train_id": train_id, "scheduled_time": NOW + timedelta(minutes=minutes), "track": track}
+def _item(train_id, minutes, track=None, gps=None):
+    return {
+        "train_id": train_id,
+        "scheduled_time": NOW + timedelta(minutes=minutes),
+        "track": track,
+        "gps_lat": gps[0] if gps else None,
+        "gps_lon": gps[1] if gps else None,
+    }
 
 
-def test_signal_readings_pair_board_items_with_vehicles():
+def test_signal_readings_use_board_coordinates_and_matching_vehicles():
     items = [
         _item("3201", 20),  # unposted, on a platform circuit
-        _item("3203", 25, track="7"),  # already posted: the board is the answer
-        _item("3205", 200),  # too far out
-        _item("3207", 30),  # not in the vehicle feed
+        _item("3203", 25, track="7", gps=(40.7511, -73.9948)),  # posted: board is the answer
+        _item("3205", 200, gps=(40.7511, -73.9948)),  # too far out
+        _item("3207", 30),  # no vehicle, no coordinate: no signal at all
         _item("3209", 10),  # in the feed, still out on the line
+        _item("3211", 15, gps=(40.7511, -73.9948)),  # coordinate only (inbound number in feed)
     ]
     vehicles = [
-        {"ID": "3201", "ICS_TRACK_CKT": "AA-A180TK", "LATITUDE": "40.7505", "LONGITUDE": "-73.9935"},
+        {"ID": "3201", "ICS_TRACK_CKT": "AA-A180TK"},
         {"ID": "3203", "ICS_TRACK_CKT": "JO-AJO16TK"},
         {"ID": "3205", "ICS_TRACK_CKT": "JO-AJO16TK"},
-        {"ID": "3209", "ICS_TRACK_CKT": "RJ-193-1TK", "LATITUDE": ""},
+        {"ID": "3209", "ICS_TRACK_CKT": "RJ-193-1TK"},
     ]
     readings = {r["train_id"]: r for r in _signal_readings(items, vehicles, NOW)}
 
-    assert set(readings) == {"3201", "3209"}
+    assert set(readings) == {"3201", "3209", "3211"}
     assert readings["3201"]["signal_track"] == "4"
-    assert readings["3201"]["latitude"] == pytest.approx(40.7505)
+    assert readings["3201"]["latitude"] is None
     assert readings["3209"]["signal_track"] is None
     assert readings["3209"]["circuit"] == "RJ-193-1TK"
-    assert readings["3209"]["latitude"] is None
+    assert readings["3211"]["circuit"] is None
+    assert (readings["3211"]["latitude"], readings["3211"]["longitude"]) == (40.7511, -73.9948)

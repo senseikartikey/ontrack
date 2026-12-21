@@ -215,8 +215,11 @@ class TrackSignalReading(Base):
 
     Written by poll_track_assignments.py every ingest cycle, only while the board
     still shows no track -- once NJT posts it, the board itself is the answer.
-    The raw circuit and coordinates are kept even when they decode to nothing, so
-    the rule can be re-checked (and new circuits learned) from our own history.
+    The raw circuit is kept even when it decodes to nothing, so the rule can be
+    re-checked from our own history. latitude/longitude are the *board row's*
+    GPSLATITUDE/GPSLONGITUDE, which NJT fills with a fixed per-track coordinate
+    before posting the track; /ml learns which coordinate means which track from
+    these rows (track_coordinate_codebook).
     ml/compute_track_predictions.py scores these readings against the track that
     was eventually posted, which is what the "signal" accuracy figure comes from.
     """

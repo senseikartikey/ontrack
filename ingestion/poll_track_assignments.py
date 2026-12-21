@@ -117,6 +117,10 @@ def _extract_items(station_code: str, response: dict) -> list[dict]:
                 "destination": _normalize(item.get("DESTINATION")),
                 "track": _normalize(item.get("TRACK")),
                 "scheduled_time": scheduled_time,
+                # NJT fills these on a NY Penn row before TRACK, with a fixed
+                # coordinate per platform track (see penn_circuits.py's docstring).
+                "gps_lat": _to_float(item.get("GPSLATITUDE")),
+                "gps_lon": _to_float(item.get("GPSLONGITUDE")),
             }
         )
     return parsed
@@ -168,10 +172,13 @@ def _to_float(value) -> float | None:
 
 
 def _signal_readings(items: list[dict], vehicles: list[dict], now: datetime) -> list[dict]:
-    """Pairs each unposted, upcoming NY Penn board item with its live vehicle
-    (getVehicleData's ID is the same train number as the board's TRAIN_ID) and
-    decodes that vehicle's circuit. Trains not in the vehicle feed get no row:
-    no reading is not the same as "not on a platform"."""
+    """One reading per unposted, upcoming NY Penn board item that carries any
+    early signal: the board row's own GPS coordinate, and/or a live vehicle
+    with the same train number (getVehicleData ID == board TRAIN_ID) whose
+    circuit we decode. Items with neither get no row -- no reading is not the
+    same as "not on a platform". A set often still carries its inbound number in
+    the vehicle feed until it turns, so the board coordinate is the more common
+    signal at Penn."""
     by_train = {str(v.get("ID") or "").strip(): v for v in vehicles}
     readings = []
     for i in items:
@@ -180,17 +187,17 @@ def _signal_readings(items: list[dict], vehicles: list[dict], now: datetime) -> 
         if not (now - SIGNAL_WINDOW_PAST <= i["scheduled_time"] <= now + SIGNAL_WINDOW_AHEAD):
             continue
         vehicle = by_train.get(i["train_id"])
-        if vehicle is None:
+        circuit = _normalize(vehicle.get("ICS_TRACK_CKT")) if vehicle else None
+        if vehicle is None and i.get("gps_lat") is None:
             continue
-        circuit = _normalize(vehicle.get("ICS_TRACK_CKT"))
         readings.append(
             {
                 "train_id": i["train_id"],
                 "scheduled_time": i["scheduled_time"],
                 "circuit": circuit,
                 "signal_track": decode_ny_penn_track(circuit),
-                "latitude": _to_float(vehicle.get("LATITUDE")),
-                "longitude": _to_float(vehicle.get("LONGITUDE")),
+                "latitude": i.get("gps_lat"),
+                "longitude": i.get("gps_lon"),
             }
         )
     return readings
@@ -202,14 +209,13 @@ def _record_signal_readings(session, client, items: list[dict], now: datetime) -
     except Exception as e:  # noqa: BLE001 -- the board rows are already logged; don't lose them
         print(f"[poll_track_assignments] NY signal readings skipped: {e}")
         return 0
-    for v in vehicles or []:  # TEMP diagnostic
-        print("[diag] vehicle", v.get("ID"), v.get("TRAIN_LINE"), v.get("DIRECTION"), v.get("ICS_TRACK_CKT"), v.get("NEXT_STOP"), v.get("SCHED_DEP_TIME"), v.get("LATITUDE"), v.get("LONGITUDE"))
     readings = _signal_readings(items, vehicles or [], now)
     for r in readings:
         session.add(
             TrackSignalReading(station_code=NY_PENN_STATION_CODE, observed_at=now, **r)
         )
     decoded = sum(1 for r in readings if r["signal_track"])
+    with_gps = sum(1 for r in readings if r["latitude"] is not None)
     waiting = [
         i["train_id"]
         for i in items
@@ -221,10 +227,8 @@ def _record_signal_readings(session, client, items: list[dict], now: datetime) -
     )
     print(
         f"[poll_track_assignments] NY signal: {len(waiting)} unposted departures due, "
-        f"{len(readings)} found in the vehicle feed ({len(vehicles or [])} vehicles), "
-        f"{decoded} on a decodable platform circuit; due train ids {waiting[:8]}, "
-        f"vehicle ids {[str(v.get('ID')) for v in (vehicles or [])[:8]]}, "
-        f"A/JO circuits seen {penn_circuits[:10]}"
+        f"{len(readings)} with an early signal ({with_gps} board coordinates, "
+        f"{decoded} decodable circuits); A/JO circuits in the feed {penn_circuits[:10]}"
     )
     return len(readings)
 
@@ -279,9 +283,6 @@ def run() -> int:
                 latest_by_key[key] = row
 
             if station_code == NY_PENN_STATION_CODE:
-                import json as _json  # TEMP diagnostic
-                for raw in (response.get("ITEMS") or [])[:4]:
-                    print("[diag] NY item", _json.dumps({k: v for k, v in raw.items() if k != "STOPS"}))
                 _record_signal_readings(session, client, items, now)
 
     print(
