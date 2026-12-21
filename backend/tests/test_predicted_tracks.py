@@ -1,6 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
-from models import TrackAssignment, TrackMethodAccuracy, TrackPrediction, TrackSignalReading
+from models import (
+    TrackAssignment,
+    TrackCoordinateCodebook,
+    TrackMethodAccuracy,
+    TrackPrediction,
+    TrackSignalReading,
+)
 
 NOW = datetime.now(timezone.utc)
 
@@ -14,10 +20,11 @@ def board(train, minutes_ahead, track=None, observed_ago=1):
     )
 
 
-def signal(row, track, observed_ago=2, circuit="AA-A180TK"):
+def signal(row, track, observed_ago=2, circuit="AA-A180TK", gps=(None, None)):
     return TrackSignalReading(
         station_code="NY", train_id=row.train_id, scheduled_time=row.scheduled_time,
-        circuit=circuit, signal_track=track, observed_at=NOW - timedelta(minutes=observed_ago),
+        circuit=circuit, signal_track=track, latitude=gps[0], longitude=gps[1],
+        observed_at=NOW - timedelta(minutes=observed_ago),
     )
 
 
@@ -77,3 +84,23 @@ def test_accuracy_reports_measured_hit_rates(client, session):
     assert accuracy["signal"]["hit_rate"] == 156 / 160
     assert accuracy["signal"]["median_lead_minutes"] == 27.5
     assert accuracy["history"]["hit_rate"] is None
+
+
+def test_a_known_board_coordinate_is_a_signal_call(client, session):
+    known = board("3201", 18)
+    unknown = board("3203", 25)
+    session.add_all([known, unknown])
+    session.add_all([
+        signal(known, None, circuit=None, gps=(40.7511, -73.9948)),
+        signal(unknown, None, circuit=None, gps=(40.7400, -73.9000)),
+        TrackCoordinateCodebook(station_code="NY", latitude=40.7511, longitude=-73.9948,
+                                track="1", departures=40, purity=0.99, computed_at=NOW),
+        history("3203", "10"),
+    ])
+    session.commit()
+
+    calls = {
+        d["train_id"]: (d["track"], d["source"])
+        for d in client.get("/stations/NY/predicted-tracks").json()["departures"]
+    }
+    assert calls == {"3201": ("1", "signal"), "3203": ("10", "history")}

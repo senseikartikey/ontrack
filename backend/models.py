@@ -269,6 +269,21 @@ class TrackMethodAccuracy(Base):
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class TrackCoordinateCodebook(Base):
+    """Read-side mirror of /ml's TrackCoordinateCodebook: which NY Penn board-row
+    GPS coordinate (4 dp) means which platform track, learned from our own data."""
+
+    __tablename__ = "track_coordinate_codebook"
+
+    station_code: Mapped[str] = mapped_column(String, primary_key=True)
+    latitude: Mapped[float] = mapped_column(Float, primary_key=True)
+    longitude: Mapped[float] = mapped_column(Float, primary_key=True)
+    track: Mapped[str] = mapped_column(String)
+    departures: Mapped[int] = mapped_column(Integer)
+    purity: Mapped[float] = mapped_column(Float)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class StopTime(Base):
     """Read-side mirror of /ingestion/models.py's StopTime (static GTFS
     stop_times.txt). arrival_time/departure_time are raw "HH:MM:SS" strings

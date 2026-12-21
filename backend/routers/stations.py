@@ -97,6 +97,7 @@ from models import (
     Stop,
     StopTime,
     TrackAssignment,
+    TrackCoordinateCodebook,
     TrackMethodAccuracy,
     TrackPrediction,
     TrackSignalReading,
@@ -542,10 +543,10 @@ SIGNAL_READING_MAX_AGE = timedelta(minutes=12)
 # Included on every response: only a posted track is official.
 PREDICTED_TRACKS_DISCLAIMER = (
     "Only a track with source \"posted\" is official: it is what NJ Transit's board "
-    "shows. A \"signal\" track is read from the live signal circuit the train set is "
-    "standing on (NJ Transit's RailData vehicle feed, decoded the way open-source "
-    "NY Penn trackers do), usually 20-30 minutes before the board posts; it is right "
-    "most of the time but can change if the train is moved. A \"history\" track is "
+    "shows. A \"signal\" track is read before the board posts, either from the signal "
+    "circuit the train set is standing on or from the fixed per-track GPS coordinate "
+    "NJ Transit puts on the board row early (learned from OnTrack's own history); it "
+    "is right most of the time but can change if the train is moved. A \"history\" track is "
     "only this train's (or its line's) most common recent track, which at NY Penn is "
     "right far less often. The accuracy figures are measured by OnTrack against "
     "posted tracks. Not an official NJ Transit or Amtrak source -- always confirm "
@@ -574,9 +575,11 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     each with the best track call available, in order of trust:
 
       1. "posted" -- the board has posted it (latest track_assignments row).
-      2. "signal" -- the latest live signal reading (track_signal_readings, from
-         /ingestion's poll_track_assignments.py) is fresh and decodes to a NY Penn
-         platform track. This is how the accurate third-party NY Penn tools work.
+      2. "signal" -- the latest live reading (track_signal_readings, from
+         /ingestion's poll_track_assignments.py) is fresh and either its signal
+         circuit decodes to a NY Penn platform, or the board row's early GPS
+         coordinate is in the learned track_coordinate_codebook. These are the
+         signals the accurate third-party NY Penn tools use.
       3. "history" -- the precomputed historical pick (track_predictions, from
          /ml's compute_track_predictions.py), per train or per line/time of day.
 
@@ -631,6 +634,25 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     ):
         signal_by_key.setdefault((reading.train_id, reading.scheduled_time), reading)
 
+    codebook = {
+        (round(c.latitude, 4), round(c.longitude, 4)): c.track
+        for c in db.execute(
+            select(TrackCoordinateCodebook).where(
+                TrackCoordinateCodebook.station_code == normalized_code
+            )
+        ).scalars()
+    }
+
+    def reading_track(reading: TrackSignalReading | None) -> str | None:
+        # A decoded circuit first, else the board coordinate's learned track.
+        if reading is None:
+            return None
+        if reading.signal_track:
+            return reading.signal_track
+        if reading.latitude is None or reading.longitude is None:
+            return None
+        return codebook.get((round(reading.latitude, 4), round(reading.longitude, 4)))
+
     predictions_by_train: dict[str, TrackPrediction] = {}
     train_ids = {d.train_id for d in departures}
     if train_ids:
@@ -647,7 +669,7 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
         reading = signal_by_key.get((d.train_id, d.scheduled_time))
         # Only the latest reading counts: if the set has since moved off a platform
         # circuit, an older decoded reading is out of date, not a fallback.
-        signal_track = reading.signal_track if reading else None
+        signal_track = reading_track(reading)
 
         if d.track:
             track, source = d.track, "posted"
