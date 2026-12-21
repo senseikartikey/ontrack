@@ -13,6 +13,14 @@ Running, dated history of what was built and what was learned. Newest entry on t
 **Lesson**: <what to do differently next time — this is the part worth keeping>
 ```
 
+## 2026-12-20 — Phase 2 latency: response cache, AUTOCOMMIT, backend moved next to the database
+**Agent**: kartikey
+**Did**: (1) `backend/cache.py`: in-memory GET response cache registered inside CORS, with TTLs under each data source's refresh cadence (30 s live, 60 s alerts, 5 min daily outputs, 1 h static GTFS); only 200s are cached, and cached headers drop `access-control-*` so CORS re-stamps the right origin. (2) `backend/db.py`: read-only engine in `AUTOCOMMIT`. (3) New Render service `ontrack-api` in Virginia (`https://ontrack-api-ffei.onrender.com`), Vercel's `NEXT_PUBLIC_API_BASE_URL` pointed at it, with an external `/health` ping every 10 minutes to stop free-plan sleep.
+**Issue**: Every endpoint took 0.3-1 s, plus 30-60 s on the first request after the free instance slept.
+**Root cause**: The backend ran in Render's Oregon region while Supabase is in us-east-1, so each database round trip crossed the country (~70 ms), and each request made 3-4 of them: pool pre-ping, psycopg2's implicit BEGIN, the query, the ROLLBACK on close. Nothing was cached although the data only changes on the 5-minute ingest.
+**Fix**: Measured from New Jersey against both services with uncached queries: station search 0.30-0.66 s -> 0.09-0.13 s, scorecards 0.45-0.55 s -> 0.12-0.15 s, `/alerts` 0.72 s -> 0.18 s, `/stations` 0.66 s -> 0.13 s; cache hits answer without touching the database. Both services returned identical data apart from `as_of`.
+**Lesson**: Put the API in the database's region before optimizing anything else; with several round trips per request, distance multiplies.
+
 ## 2026-12-19 — Phase 1 reliability: live feed cadence, stale ML predictions, honest empty states
 **Agent**: kartikey
 **Did**: Reviewed production end to end. (1) Added a `concurrency: ingest` group to `ingest.yml` and documented an external `workflow_dispatch` trigger in `infra/README.md`. (2) `backend/routers/lines.py::get_current_risk` now ignores `ml_predictions` rows older than 2 days (`ML_PREDICTION_MAX_AGE`), and `ml/train_model.py` deletes all `ml_predictions` when the model fails to beat the baseline. (3) `/lines/{line}/live`, `/stations` and `/stations/{name}/board` add `feed_updated_at` (latest `trip_updates.collected_at`) when their result is empty; `frontend/lib/feed.ts::emptyLiveMessage` uses it on `/board`, `/dashboard` and the landing-page hero to say "the live feed was last updated N ago" instead of always calling an empty list a quiet window.

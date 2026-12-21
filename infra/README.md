@@ -23,6 +23,9 @@ Setup (one-time):
 
 Only token issuance is capped by NJT (10/day, handled by the DB token cache below), not data calls, so 288 runs a day is within quota. Each run takes about 30 s, and Actions minutes are unlimited while the repo is public.
 
+## Keeping the free backend awake
+Render's free web services sleep after about 15 idle minutes, and the next request then waits 30-60 s for a cold start. The same external scheduler that triggers `ingest.yml` sends `GET https://ontrack-api-ffei.onrender.com/health` every 10 minutes. One always-on free service fits inside Render's monthly free instance hours.
+
 ## Required GitHub repo secrets
 Set these under Settings → Secrets and variables → Actions:
 - `DATABASE_URL` — the Supabase Postgres connection string (same one used locally).
@@ -38,7 +41,7 @@ Per the project plan: Supabase (Postgres, already set up — see the DB connecti
 
 ### Backend on Render — `infra/render.yaml`
 
-`infra/render.yaml` is a [Render Blueprint](https://render.com/docs/infrastructure-as-code) that defines a single free-tier web service (`ontrack-backend`) for the FastAPI app in `/backend`:
+`infra/render.yaml` is a [Render Blueprint](https://render.com/docs/infrastructure-as-code) that defines a single free-tier web service (`ontrack-api`) for the FastAPI app in `/backend`:
 - **Runtime**: native Python (`runtime: python`) — no Dockerfile. `backend/requirements.txt` has no system-level dependencies, so there was no concrete reason to introduce one.
 - **Root directory**: `backend` (`rootDir: backend` in the Blueprint) — build/start commands run from inside `/backend`, matching how it's run locally (`uvicorn main:app`, per `backend/README.md`).
 - **Build command**: `pip install -r requirements.txt`.
@@ -61,7 +64,7 @@ This repo only prepares the config — nobody has deployed this yet. To actually
 1. In the Render dashboard, click **New** → **Blueprint**.
 2. Connect (or select, if already connected) the `ontrack` GitHub repo.
 3. When prompted for the Blueprint file path, enter `infra/render.yaml` — Render's auto-detection only looks at the repo root by default, and this file intentionally lives in `/infra` per this repo's directory-ownership convention, so this step must be done explicitly.
-4. Render will parse the file and show one service to create (`ontrack-backend`). Confirm the plan (free) is what you expect.
+4. Render will parse the file and show one service to create (`ontrack-api`). Confirm the plan (free) is what you expect.
 5. When prompted, fill in `DATABASE_URL` and `CORS_ORIGINS` with real values (see above) — these fields exist because of `sync: false`, and Render will not let the Blueprint apply without some value entered.
 6. Click **Apply** / **Create Blueprint**. Render will build and deploy; watch the build logs for the `pip install` step and then the deploy logs for uvicorn starting.
 7. Once live, verify `https://<your-service>.onrender.com/health` returns `{"status": "ok"}` before wiring the frontend to it — per this project's convention, run (or have `qa-engineer-agent`/the `deploy-check` skill run) a sanity check against the deployed URL rather than assuming success from a green build.

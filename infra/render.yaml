@@ -13,10 +13,15 @@
 # Docker here. Keep this simple until/unless that changes.
 services:
   - type: web
-    name: ontrack-backend
+    name: ontrack-api
     runtime: python
     plan: free
-    region: oregon
+    # Same AWS region as the Supabase database (us-east-1 pooler): every request makes
+    # several database round trips, and Oregon -> Virginia cost ~70 ms each.
+    # Live service: https://ontrack-api-ffei.onrender.com (moved from Oregon 2026-12-20).
+    # Free instances sleep after ~15 idle minutes; an external /health ping every
+    # 10 minutes keeps it awake -- see infra/README.md.
+    region: virginia
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     # $PORT is injected by Render at runtime; main.py exposes a module-level `app`
