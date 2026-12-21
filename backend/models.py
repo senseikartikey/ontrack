@@ -232,6 +232,40 @@ class TrackPrediction(Base):
     confidence: Mapped[str] = mapped_column(String)  # "high" | "medium" | "low"
     sample_size: Mapped[int] = mapped_column(Integer)
     top_track_share: Mapped[float] = mapped_column(Float)
+    basis: Mapped[str] = mapped_column(String, nullable=True)  # "train" | "line_time"
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackSignalReading(Base):
+    """Read-side mirror of /ingestion's TrackSignalReading: a NY Penn departure's
+    live signal circuit, decoded to a platform track before the board posts it."""
+
+    __tablename__ = "track_signal_readings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    station_code: Mapped[str] = mapped_column(String)
+    train_id: Mapped[str] = mapped_column(String)
+    scheduled_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    circuit: Mapped[str] = mapped_column(String, nullable=True)
+    signal_track: Mapped[str] = mapped_column(String, nullable=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float] = mapped_column(Float, nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TrackMethodAccuracy(Base):
+    """Read-side mirror of /ml's TrackMethodAccuracy: each track method's measured
+    hit rate against posted tracks over the last window_days."""
+
+    __tablename__ = "track_method_accuracy"
+
+    station_code: Mapped[str] = mapped_column(String, primary_key=True)
+    method: Mapped[str] = mapped_column(String, primary_key=True)
+    window_days: Mapped[int] = mapped_column(Integer)
+    departures: Mapped[int] = mapped_column(Integer)
+    calls: Mapped[int] = mapped_column(Integer)
+    hits: Mapped[int] = mapped_column(Integer)
+    median_lead_minutes: Mapped[float] = mapped_column(Float, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

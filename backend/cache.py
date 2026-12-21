@@ -27,7 +27,7 @@ _TTL_RULES: list[tuple[re.Pattern[str], int]] = [
     (re.compile(r"^/stations/[^/]+/transfers$"), 3600),
     # Daily precomputed outputs.
     (re.compile(r"^/lines/[^/]+/(predict|scorecard|advisory)$"), 300),
-    (re.compile(r"^/stations/[^/]+/predicted-tracks$"), 300),
+    (re.compile(r"^/stations/[^/]+/predicted-tracks$"), 30),  # live signal calls
     # Live data (feed refreshes every ~5 minutes; the frontend polls every 30s).
     (re.compile(r"^/lines/[^/]+/(live|data-confidence|summary)$"), 30),
     (re.compile(r"^/stations$"), 30),

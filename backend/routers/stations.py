@@ -92,7 +92,17 @@ from config import (
     TRACK_ASSIGNMENT_STATIONS,
 )
 from db import get_db
-from models import Route, Stop, TrackAssignment, TrackPrediction, Trip, TripUpdate, StopTime
+from models import (
+    Route,
+    Stop,
+    StopTime,
+    TrackAssignment,
+    TrackMethodAccuracy,
+    TrackPrediction,
+    TrackSignalReading,
+    Trip,
+    TripUpdate,
+)
 from routers.lines import ON_TIME_THRESHOLD_SECONDS, feed_updated_at
 
 router = APIRouter(tags=["stations"])
@@ -513,11 +523,9 @@ def get_station_transfers(stop_id: str, db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------------------
-# Predicted tracks (2026-08-02): a historical-pattern per-train track prediction
-# for New York Penn Station, precomputed by /ml's compute_track_predictions.py into
-# `track_predictions`. See that table's docstring (models.py's TrackPrediction) and
-# /ml's compute_track_predictions.py module docstring for the full methodology and
-# why NY Penn specifically has no official early track visibility at all.
+# Predicted tracks for New York Penn Station: the posted track when there is one,
+# else a live signal-circuit reading, else a historical pick. See /ml's
+# compute_track_predictions.py and /ingestion's penn_circuits.py for the methods.
 
 # Small backward grace window for GET /stations/{station_code}/predicted-tracks -- a
 # train scheduled a few minutes ago is very likely still boarding, not meaningfully
@@ -527,63 +535,56 @@ def get_station_transfers(stop_id: str, db: Session = Depends(get_db)):
 # a schedule-proximity match window is).
 PREDICTED_TRACKS_PAST_GRACE_MINUTES = 5
 
-# Same "confident-sounding feature, honest about actual certainty" convention as
-# routers/trips.py's QUIET_COMMUTE_DISCLAIMER -- included on every response, not
-# just when a real prediction is present, since even a real TrackPrediction row is
-# a historical-pattern estimate, never a guarantee.
+# How long a live signal reading stays usable. Ingest runs every 5 minutes; two
+# missed cycles plus slack, and older than that the set may well have moved.
+SIGNAL_READING_MAX_AGE = timedelta(minutes=12)
+
+# Included on every response: only a posted track is official.
 PREDICTED_TRACKS_DISCLAIMER = (
-    "Historical-pattern estimate only -- not an official NJ Transit or Amtrak source. "
-    "New York Penn Station is Amtrak-dispatched, and neither NJT's own systems nor "
-    "Amtrak publish early track assignments for it; every real NJT RailData "
-    "observation captured for this station so far has come back with a null track "
-    "(see ENGINEERING_LOG.md, 2026-08-02). When a prediction is present below, it is "
-    "inferred from how often this specific train has historically used a given track "
-    "(styled after third-party tools like Clever Commute / nypenn.live), not from any "
-    "live or official schedule data -- always confirm with posted station signage "
-    "before heading to a platform."
+    "Only a track with source \"posted\" is official: it is what NJ Transit's board "
+    "shows. A \"signal\" track is read from the live signal circuit the train set is "
+    "standing on (NJ Transit's RailData vehicle feed, decoded the way open-source "
+    "NY Penn trackers do), usually 20-30 minutes before the board posts; it is right "
+    "most of the time but can change if the train is moved. A \"history\" track is "
+    "only this train's (or its line's) most common recent track, which at NY Penn is "
+    "right far less often. The accuracy figures are measured by OnTrack against "
+    "posted tracks. Not an official NJ Transit or Amtrak source -- always confirm "
+    "with station signage before heading to a platform."
 )
+
+
+def _accuracy_payload(row: TrackMethodAccuracy | None) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "window_days": row.window_days,
+        "departures": row.departures,
+        "calls": row.calls,
+        "hits": row.hits,
+        "hit_rate": (row.hits / row.calls) if row.calls else None,
+        "median_lead_minutes": row.median_lead_minutes,
+        "computed_at": row.computed_at,
+    }
 
 
 @router.get("/stations/{station_code}/predicted-tracks")
 def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     """
-    Upcoming departures at a station, keyed by NJT RailData's own 2-character
-    station_code (e.g. "NY" for New York Penn Station -- see models.py's
-    TrackAssignment docstring for why this is a fourth, distinct station-identifier
-    space from this module's other endpoints), enriched with a precomputed
-    per-train track prediction when one exists.
+    Upcoming departures at a station (NJT RailData 2-character code, e.g. "NY"),
+    each with the best track call available, in order of trust:
 
-    Built for New York Penn Station specifically: NY Penn is Amtrak-dispatched, so
-    neither NJT's own official data nor this project's live feed has any early
-    track visibility there -- this endpoint answers "which track will train X
-    probably use" the same way third-party tools like Clever Commute/nypenn.live
-    do, from historical pattern, never from any live or official source. That
-    honesty is also why every response always carries a top-level `disclaimer`
-    field (PREDICTED_TRACKS_DISCLAIMER) -- same convention as routers/trips.py's
-    Quiet Commute lookup.
+      1. "posted" -- the board has posted it (latest track_assignments row).
+      2. "signal" -- the latest live signal reading (track_signal_readings, from
+         /ingestion's poll_track_assignments.py) is fresh and decodes to a NY Penn
+         platform track. This is how the accurate third-party NY Penn tools work.
+      3. "history" -- the precomputed historical pick (track_predictions, from
+         /ml's compute_track_predictions.py), per train or per line/time of day.
 
-    Source data, two tables:
-      - `track_assignments` (/ingestion's poll_track_assignments.py, logging NJT
-        RailData's getTrainSchedule) supplies the upcoming-departures list itself:
-        every distinct (train_id, scheduled_time) on file for `station_code` with
-        scheduled_time within [now - grace, now + PREDICTED_TRACKS_WINDOW_HOURS].
-        This is a time series (see TrackAssignment's docstring) -- only the most
-        recently observed row per (train_id, scheduled_time) key is used, same
-        "latest wins" convention as this module's board-enrichment join above.
-      - `track_predictions` (/ml's compute_track_predictions.py) supplies the
-        prediction itself, joined on train_id. **Currently empty in production**
-        (zero real non-null track observations exist yet for "NY" -- a confirmed
-        real finding, not a bug; see TrackPrediction's docstring) -- so right now
-        every departure honestly gets `confidence: "insufficient_data"`, never a
-        fabricated track.
-
-    No 404 for an unrecognized/quiet station_code: same reasoning as
-    GET /stations/{station_name}/board -- there's no fixed enumeration to validate
-    against here either (`TrackAssignment.station_code` is whatever NJT RailData
-    happens to have been polled for), so an empty `departures` list is the honest
-    response for "nothing on file for that code in the window," not an error.
-    `station_code` is matched case-insensitively (normalized to uppercase, matching
-    how track_assignments/TRACK_ASSIGNMENT_STATIONS actually store NJT's codes).
+    `track`/`source` carry that best call; the per-method fields stay alongside it
+    so a client can show, e.g., a signal call and the train's usual track. The
+    top-level `accuracy` carries each method's measured hit rate (or null before
+    the first scoring run). An unknown or quiet station_code returns an empty list,
+    not a 404 -- there's no fixed enumeration to validate against.
     """
     normalized_code = station_code.strip().upper()
     now = datetime.now(timezone.utc)
@@ -606,13 +607,29 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
 
     # Most recent observation per (train_id, scheduled_time) -- rows are already
     # ordered newest-observed_at-first, so the first row seen per key is the latest.
-    # Same convention as _attach_track_assignments above.
     latest_by_key: dict[tuple[str, datetime], TrackAssignment] = {}
     for row in rows:
         key = (row.train_id, row.scheduled_time)
         if key not in latest_by_key:
             latest_by_key[key] = row
     departures = sorted(latest_by_key.values(), key=lambda r: r.scheduled_time)
+
+    signal_by_key: dict[tuple[str, datetime], TrackSignalReading] = {}
+    for reading in (
+        db.execute(
+            select(TrackSignalReading)
+            .where(
+                TrackSignalReading.station_code == normalized_code,
+                TrackSignalReading.scheduled_time >= window_start,
+                TrackSignalReading.scheduled_time <= window_end,
+                TrackSignalReading.observed_at >= now - SIGNAL_READING_MAX_AGE,
+            )
+            .order_by(TrackSignalReading.observed_at.desc())
+        )
+        .scalars()
+        .all()
+    ):
+        signal_by_key.setdefault((reading.train_id, reading.scheduled_time), reading)
 
     predictions_by_train: dict[str, TrackPrediction] = {}
     train_ids = {d.train_id for d in departures}
@@ -627,41 +644,55 @@ def get_predicted_tracks(station_code: str, db: Session = Depends(get_db)):
     results = []
     for d in departures:
         prediction = predictions_by_train.get(d.train_id)
-        if prediction is not None:
-            results.append(
-                {
-                    "train_id": d.train_id,
-                    "line": d.line,
-                    "destination": d.destination,
-                    "scheduled_time": d.scheduled_time,
-                    "predicted_track": prediction.predicted_track,
-                    "confidence": prediction.confidence,
-                    "sample_size": prediction.sample_size,
-                    "top_track_share": prediction.top_track_share,
-                }
-            )
+        reading = signal_by_key.get((d.train_id, d.scheduled_time))
+        # Only the latest reading counts: if the set has since moved off a platform
+        # circuit, an older decoded reading is out of date, not a fallback.
+        signal_track = reading.signal_track if reading else None
+
+        if d.track:
+            track, source = d.track, "posted"
+        elif signal_track:
+            track, source = signal_track, "signal"
+        elif prediction is not None:
+            track, source = prediction.predicted_track, "history"
         else:
-            # No TrackPrediction row on file for this train_id -- honestly
-            # "insufficient_data", never a fabricated track. See module docstring
-            # and TrackPrediction's own docstring for why this is the expected,
-            # confirmed-real state for every "NY" train right now.
-            results.append(
-                {
-                    "train_id": d.train_id,
-                    "line": d.line,
-                    "destination": d.destination,
-                    "scheduled_time": d.scheduled_time,
-                    "predicted_track": None,
-                    "confidence": "insufficient_data",
-                    "sample_size": 0,
-                    "top_track_share": None,
-                }
-            )
+            track, source = None, None
+
+        results.append(
+            {
+                "train_id": d.train_id,
+                "line": d.line,
+                "destination": d.destination,
+                "scheduled_time": d.scheduled_time,
+                "track": track,
+                "source": source,
+                "posted_track": d.track,
+                "signal_track": signal_track,
+                "signal_observed_at": reading.observed_at if signal_track else None,
+                # The historical pick, kept even when a better source wins.
+                "predicted_track": prediction.predicted_track if prediction else None,
+                "confidence": prediction.confidence if prediction else "insufficient_data",
+                "basis": prediction.basis if prediction else None,
+                "sample_size": prediction.sample_size if prediction else 0,
+                "top_track_share": prediction.top_track_share if prediction else None,
+            }
+        )
+
+    accuracy_rows = {
+        row.method: row
+        for row in db.execute(
+            select(TrackMethodAccuracy).where(TrackMethodAccuracy.station_code == normalized_code)
+        ).scalars()
+    }
 
     return {
         "station_code": normalized_code,
         "as_of": now,
         "window_hours": PREDICTED_TRACKS_WINDOW_HOURS,
         "disclaimer": PREDICTED_TRACKS_DISCLAIMER,
+        "accuracy": {
+            "signal": _accuracy_payload(accuracy_rows.get("signal")),
+            "history": _accuracy_payload(accuracy_rows.get("history")),
+        },
         "departures": results,
     }
