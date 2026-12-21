@@ -29,7 +29,7 @@ _TTL_RULES: list[tuple[re.Pattern[str], int]] = [
     (re.compile(r"^/lines/[^/]+/(predict|scorecard|advisory)$"), 300),
     (re.compile(r"^/stations/[^/]+/predicted-tracks$"), 300),
     # Live data (feed refreshes every ~5 minutes; the frontend polls every 30s).
-    (re.compile(r"^/lines/[^/]+/(live|data-confidence)$"), 30),
+    (re.compile(r"^/lines/[^/]+/(live|data-confidence|summary)$"), 30),
     (re.compile(r"^/stations$"), 30),
     (re.compile(r"^/stations/[^/]+/board$"), 30),
     (re.compile(r"^/trips/"), 30),
