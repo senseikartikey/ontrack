@@ -4,8 +4,11 @@ from compute_track_predictions import (
     Departure,
     HistoryModel,
     _confidence_tier,
-    build_codebook,
+    BookEntry,
     collapse_departures,
+    learn_votes,
+    load_seed_codebooks,
+    merge_codebook,
     signal_calls,
     score_history,
     score_signal,
@@ -107,27 +110,52 @@ def test_signal_scoring_uses_the_last_reading_before_the_board():
     assert score_signal([dep("3205", 0, "4")], readings) == (0, 0, None)
 
 
-def test_codebook_learns_pure_coordinates_only():
+def _reading(d, coord=None, circuit=None, signal_track=None, minutes_before=25):
+    lat, lon = coord or (None, None)
+    return (d.train_id, d.scheduled_time, circuit, signal_track, lat, lon,
+            d.scheduled_time - timedelta(minutes=minutes_before))
+
+
+def test_learned_codebook_keeps_pure_keys_and_drops_contradicted_seeds():
     targets, readings = [], []
     for n in range(6):
-        # (40.7511, -73.9948) always preceded track 1; (40.7499, -73.9922) is mixed.
         a = dep(f"A{n}", n, "1")
-        b = dep(f"B{n}", n, "11" if n < 3 else "12")
+        b = dep(f"B{n}", n, "11" if n < 3 else "12")  # mixed: not trustworthy
         targets += [a, b]
-        for d, coord in ((a, (40.75110, -73.99480)), (b, (40.7499, -73.9922))):
-            seen = d.scheduled_time - timedelta(minutes=25)
-            readings.append((d.train_id, d.scheduled_time, None, *coord, seen))
-            readings.append((d.train_id, d.scheduled_time, None, *coord, seen + timedelta(minutes=5)))
-    book = build_codebook(targets, readings)
-    assert book == {(40.7511, -73.9948): ("1", 6, 1.0)}
+        readings += [_reading(a, (40.7511, -73.9948)), _reading(a, (40.7511, -73.9948), minutes_before=20)]
+        readings += [_reading(b, (40.7499, -73.9922))]
+    seed = {
+        (40.7499, -73.9922): BookEntry("11", 3329, 0.999, "beattheboard"),
+        (40.7506, -73.9939): BookEntry("13", 5211, 1.0, "beattheboard"),  # we never saw it
+    }
+    book = merge_codebook(seed, learn_votes(targets, readings, lambda r: (r[4], r[5]) if r[4] else None))
 
-    calls = signal_calls(readings, book)
-    assert {c[2] for c in calls} == {"1"}
-    calls_, hits, lead = score_signal(targets, calls)
-    assert (calls_, hits, lead) == (6, 6, 25.0)
+    assert book[(40.7511, -73.9948)] == BookEntry("1", 6, 1.0, "ontrack")  # one vote per departure
+    assert (40.7499, -73.9922) not in book  # our own data contradicts the seed
+    assert book[(40.7506, -73.9939)].source == "beattheboard"  # untouched seed stays
 
 
-def test_a_decoded_circuit_wins_over_the_codebook():
-    t = day(0)
-    readings = [("3201", t, "4", 40.7511, -73.9948, t)]
-    assert signal_calls(readings, {(40.7511, -73.9948): ("1", 9, 1.0)})[0][2] == "4"
+def test_signal_call_order_circuit_book_then_rule_then_coordinates():
+    d = dep("3201", 0, "4")
+    coords = {(40.7511, -73.9948): BookEntry("1", 9, 1.0, "beattheboard")}
+    circuits = {"AA-A91TK": BookEntry("13", 26, 1.0, "beattheboard")}
+    calls = signal_calls(
+        [
+            _reading(d, (40.7511, -73.9948), circuit="aa-a91tk"),  # circuit book wins
+            _reading(d, (40.7511, -73.9948), circuit="AA-A180TK", signal_track="4"),
+            _reading(d, (40.7511, -73.9948)),  # coordinates only
+            _reading(d, (40.7000, -73.9000)),  # nothing known
+        ],
+        coords,
+        circuits,
+    )
+    assert [c[2] for c in calls] == ["13", "4", "1"]
+    assert score_signal([d], calls[1:2]) == (1, 1, 25.0)
+
+
+def test_the_vendored_seed_loads():
+    coords, circuits = load_seed_codebooks()
+    assert coords[(40.7511, -73.9948)].track == "1"
+    assert coords[(40.75077, -73.99413)].track == "2"  # 5 dp kept distinct
+    assert circuits["AA-A180TK"].track == "4"
+    assert len(coords) == 14 and len(circuits) == 34

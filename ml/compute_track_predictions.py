@@ -30,10 +30,12 @@ Writes:
 """
 from __future__ import annotations
 
+import json
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from statistics import median
 from zoneinfo import ZoneInfo
 
@@ -59,6 +61,7 @@ from config import (
 from db import get_session, init_db
 from models import (
     TrackAssignment,
+    TrackCircuitCodebook,
     TrackCoordinateCodebook,
     TrackMethodAccuracy,
     TrackPrediction,
@@ -193,49 +196,99 @@ def score_history(model: HistoryModel, targets: list[Departure]) -> tuple[int, i
     return calls, hits
 
 
+SEED_CODEBOOK_PATH = Path(__file__).resolve().parent / "data" / "beattheboard_codebook.json"
+SEED_SOURCE = "beattheboard"
+
+
 def coord_key(lat: float | None, lon: float | None) -> tuple[float, float] | None:
+    # 5 dp: NJT's board coordinates come at 3-5 decimals, and some distinct
+    # per-track points differ only in the 5th.
     if lat is None or lon is None:
         return None
-    return (round(lat, 4), round(lon, 4))
+    return (round(lat, 5), round(lon, 5))
 
 
-def build_codebook(targets: list[Departure], readings) -> dict[tuple[float, float], tuple[str, int, float]]:
-    """readings: (train_id, scheduled_time, signal_track, latitude, longitude,
-    observed_at). Each departure votes once per coordinate it showed before the
-    board posted; keeps coordinates that clear the departure-count and purity
-    bars. Returns {(lat, lon): (track, departures, purity)}."""
+@dataclass
+class BookEntry:
+    track: str
+    observations: int
+    purity: float
+    source: str  # "beattheboard" (seed) | "ontrack" (learned from our own data)
+
+
+def load_seed_codebooks(path: Path = SEED_CODEBOOK_PATH):
+    """BeatTheBoard's published codebook (used with the author's permission; see
+    data/README.md). Returns (coordinate_book, circuit_book)."""
+    if not path.exists():
+        return {}, {}
+    raw = json.loads(path.read_text())
+    coords, circuits = {}, {}
+    for key, v in raw.get("gps", {}).items():
+        lat, lon = (float(x) for x in key.split(","))
+        coords[coord_key(lat, lon)] = BookEntry(str(v["track"]), int(v["n"]), float(v["purity"]), SEED_SOURCE)
+    for key, v in raw.get("circuits", {}).items():
+        circuits[key.strip().upper()] = BookEntry(str(v["track"]), int(v["n"]), float(v["purity"]), SEED_SOURCE)
+    return coords, circuits
+
+
+def learn_votes(targets: list[Departure], readings, key_of) -> dict:
+    """Each posted departure votes once per key (coordinate or circuit) it showed
+    before the board posted. readings: (train_id, scheduled_time, circuit,
+    signal_track, latitude, longitude, observed_at)."""
     posted = {(t.train_id, t.scheduled_time): t for t in targets}
     seen: set[tuple] = set()
-    votes: dict[tuple[float, float], Counter] = defaultdict(Counter)
-    for train_id, scheduled_time, _, lat, lon, observed_at in readings:
-        t = posted.get((train_id, scheduled_time))
-        key = coord_key(lat, lon)
-        if t is None or key is None or observed_at >= t.first_posted_at:
+    votes: dict = defaultdict(Counter)
+    for r in readings:
+        t = posted.get((r[0], r[1]))
+        key = key_of(r)
+        if t is None or key is None or r[6] >= t.first_posted_at:
             continue
-        if (train_id, scheduled_time, key) in seen:
+        if (r[0], r[1], key) in seen:
             continue
-        seen.add((train_id, scheduled_time, key))
+        seen.add((r[0], r[1], key))
         votes[key][t.track] += 1
-    book = {}
+    return votes
+
+
+def merge_codebook(seed: dict, votes: dict) -> dict:
+    """Seed entries, overridden by our own evidence. Once a key has at least
+    TRACK_COORD_MIN_DEPARTURES of our own departures behind it, our data decides:
+    kept (as "ontrack") if it clears TRACK_COORD_MIN_PURITY, dropped otherwise --
+    so a seed entry that has stopped matching NY Penn removes itself."""
+    book = dict(seed)
     for key, counts in votes.items():
         total = sum(counts.values())
+        if total < TRACK_COORD_MIN_DEPARTURES:
+            continue
         track, top = counts.most_common(1)[0]
-        if total >= TRACK_COORD_MIN_DEPARTURES and top / total >= TRACK_COORD_MIN_PURITY:
-            book[key] = (track, total, top / total)
+        if top / total >= TRACK_COORD_MIN_PURITY:
+            book[key] = BookEntry(track, total, top / total, "ontrack")
+        else:
+            book.pop(key, None)
     return book
 
 
-def signal_calls(readings, codebook) -> list[tuple[str, datetime, str, datetime]]:
-    """Turns raw readings into (train_id, scheduled_time, track, observed_at) calls:
-    the decoded circuit if any, else the board coordinate's codebook track."""
+def _coord_of(r):
+    return coord_key(r[4], r[5])
+
+
+def _circuit_of(r):
+    return r[2].strip().upper() if r[2] else None
+
+
+def signal_calls(readings, coord_book: dict, circuit_book: dict) -> list[tuple[str, datetime, str, datetime]]:
+    """Raw readings -> (train_id, scheduled_time, track, observed_at) calls. Order
+    of trust: the circuit codebook (exact, measured), the 22 - n circuit rule
+    (signal_track), then the board coordinate codebook."""
     calls = []
-    for train_id, scheduled_time, signal_track, lat, lon, observed_at in readings:
-        track = signal_track
+    for r in readings:
+        entry = circuit_book.get(_circuit_of(r))
+        track = entry.track if entry else r[3]
         if track is None:
-            entry = codebook.get(coord_key(lat, lon))
-            track = entry[0] if entry else None
+            entry = coord_book.get(_coord_of(r))
+            track = entry.track if entry else None
         if track:
-            calls.append((train_id, scheduled_time, track, observed_at))
+            calls.append((r[0], r[1], track, r[6]))
     return calls
 
 
@@ -336,6 +389,7 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
             select(
                 TrackSignalReading.train_id,
                 TrackSignalReading.scheduled_time,
+                TrackSignalReading.circuit,
                 TrackSignalReading.signal_track,
                 TrackSignalReading.latitude,
                 TrackSignalReading.longitude,
@@ -345,22 +399,35 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
                 TrackSignalReading.scheduled_time >= history_start,
             )
         ).all()
-        # Learned from the full history window, then scored on the recent one --
-        # coordinate calls are therefore partly in-sample until the codebook has
-        # weeks of data behind it; circuit calls never are.
-        codebook = build_codebook(posted, readings)
+        # Seeded from BeatTheBoard's codebook, then corrected by our own posted
+        # tracks over the history window. Accuracy is scored on the recent window;
+        # learned entries are partly in-sample there, seed entries are not.
+        seed_coords, seed_circuits = load_seed_codebooks()
+        coord_book = merge_codebook(seed_coords, learn_votes(posted, readings, _coord_of))
+        circuit_book = merge_codebook(seed_circuits, learn_votes(posted, readings, _circuit_of))
+
         session.execute(
             delete(TrackCoordinateCodebook).where(TrackCoordinateCodebook.station_code == station_code)
         )
-        for (lat, lon), (track, n, purity) in codebook.items():
+        session.execute(
+            delete(TrackCircuitCodebook).where(TrackCircuitCodebook.station_code == station_code)
+        )
+        for (lat, lon), e in coord_book.items():
             session.add(
                 TrackCoordinateCodebook(
-                    station_code=station_code, latitude=lat, longitude=lon, track=track,
-                    departures=n, purity=purity, computed_at=now,
+                    station_code=station_code, latitude=lat, longitude=lon, track=e.track,
+                    departures=e.observations, purity=e.purity, source=e.source, computed_at=now,
+                )
+            )
+        for circuit, e in circuit_book.items():
+            session.add(
+                TrackCircuitCodebook(
+                    station_code=station_code, circuit=circuit, track=e.track,
+                    observations=e.observations, purity=e.purity, source=e.source, computed_at=now,
                 )
             )
         recent = [r for r in readings if r.scheduled_time >= accuracy_start]
-        s_calls, s_hits, s_lead = score_signal(targets, signal_calls(recent, codebook))
+        s_calls, s_hits, s_lead = score_signal(targets, signal_calls(recent, coord_book, circuit_book))
         _upsert_accuracy(session, station_code, "signal", len(targets), s_calls, s_hits, s_lead, now)
 
     def pct(hits, calls):
@@ -370,7 +437,9 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
         f"[compute_track_predictions] station={station_code}: {len(departures)} departures "
         f"in {TRACK_HISTORY_DAYS}d ({len(posted)} posted); predictions: {counts['train']} per-train, "
         f"{counts['line_time']} line/time, {counts['line']} line, {counts['skipped']} with no "
-        f"history; codebook: {len(codebook)} board coordinates"
+        f"history; codebooks: {len(coord_book)} board coordinates, {len(circuit_book)} circuits "
+        f"({sum(e.source == 'ontrack' for e in [*coord_book.values(), *circuit_book.values()])} "
+        f"from our own data)"
     )
     print(
         f"[compute_track_predictions] last {TRACK_ACCURACY_WINDOW_DAYS}d, {len(targets)} posted "
@@ -379,7 +448,7 @@ def run(station_code: str = NY_PENN_STATION_CODE) -> dict:
     )
     return {
         "predictions": counts["train"] + counts["line_time"] + counts["line"],
-        "codebook": len(codebook),
+        "codebook": (len(coord_book), len(circuit_book)),
         "history": (h_calls, h_hits),
         "signal": (s_calls, s_hits, s_lead),
     }

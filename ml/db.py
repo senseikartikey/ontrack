@@ -18,6 +18,9 @@ def init_db() -> None:
         conn.execute(
             text("ALTER TABLE track_predictions ADD COLUMN IF NOT EXISTS basis VARCHAR")
         )
+        conn.execute(
+            text("ALTER TABLE track_coordinate_codebook ADD COLUMN IF NOT EXISTS source VARCHAR")
+        )
 
 
 @contextmanager
