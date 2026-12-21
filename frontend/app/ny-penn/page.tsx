@@ -8,87 +8,97 @@ import {
   type PredictedTracks,
 } from "@/lib/api";
 import ThemeToggle from "@/components/ThemeToggle";
+import { cleanDestination, describeTrackCall, measuredRate } from "@/lib/trackCall";
 
-// New York Penn Station is the only station this page is built for -- see
-// backend/routers/stations.py's PREDICTED_TRACKS_DISCLAIMER: NY Penn is
-// Amtrak-dispatched and has zero official early track visibility (unlike the 17
-// NJT-operated stations enriched on /board), which is exactly why a
-// historical-pattern prediction is the only thing worth showing here at all.
-// Hardcoded rather than a station picker -- GET /stations/{code}/predicted-tracks
-// technically accepts any station_code, but this feature is deliberately
-// NY-Penn-only per project scope, not a statewide tool.
+// New York Penn Station only: it is Amtrak-dispatched and NJ Transit's board
+// posts a track there only ~10 minutes before departure. Hardcoded rather than a
+// station picker -- deliberately NY-Penn-only per project scope.
 const STATION_CODE = "NY";
 const STATION_LABEL = "New York Penn Station";
 
-// Not a per-second live feed -- this is an upcoming-schedule list enriched with a
-// precomputed prediction, so a slower poll than the 30s live board/dashboard views
-// is appropriate. Matches /hub's own cadence for the same reason.
-const REFRESH_INTERVAL_MS = 60_000;
+// Signal calls change as trains reach their platform circuits, and ingest writes
+// every 5 minutes; 30s matches the live board and the backend's cache TTL.
+const REFRESH_INTERVAL_MS = 30_000;
 
-// Color-coded confidence directly on the track number, black/plain for anything
-// that isn't a real prediction -- the proven nypenn.live/Clever Commute pattern
-// (confirmed against a real screenshot this session), built from this project's
-// existing status tokens rather than a bespoke palette. "insufficient_data" is
-// deliberately absent here: it never reaches this map (see TrackCell below).
-const CONFIDENCE_COLOR: Record<"high" | "medium" | "low", string> = {
+// History calls keep the colour-on-the-number convention by confidence tier.
+const HISTORY_COLOR: Record<"high" | "medium" | "low", string> = {
   high: "var(--status-good)",
   medium: "var(--status-warning)",
   low: "var(--status-critical)",
-};
-
-const CONFIDENCE_LABEL: Record<"high" | "medium" | "low", string> = {
-  high: "high confidence",
-  medium: "medium confidence",
-  low: "low confidence",
 };
 
 function formatScheduledTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-// Isolated so a future "confirmed" track source (see lib/api.ts's
-// PredictedTrackDeparture docstring -- the current API has no way to distinguish
-// a real confirmed track from a predicted one) can add a third branch here --
-// unmarked, no asterisk, plain text color, matching nypenn.live's own convention
-// for official data -- without reworking the two branches below.
-function TrackCell({ dep }: { dep: PredictedTrackDeparture }) {
-  // Honest empty state: no TrackPrediction row exists for this train yet. No
-  // placeholder track number is ever shown here -- "insufficient_data" means
-  // "we don't know," not "no track."
-  if (dep.confidence === "insufficient_data" || dep.predicted_track === null) {
-    return (
-      <span className="font-mono text-xs text-[var(--text-muted)]">no prediction yet</span>
-    );
+function TrackCell({
+  dep,
+  accuracy,
+}: {
+  dep: PredictedTrackDeparture;
+  accuracy: PredictedTracks["accuracy"];
+}) {
+  const view = describeTrackCall(dep, accuracy);
+
+  if (view.kind === "none") {
+    return <span className="font-mono text-xs text-[var(--text-muted)]">{view.label}</span>;
   }
 
-  const color = CONFIDENCE_COLOR[dep.confidence];
-  const sharePct =
-    dep.top_track_share !== null ? Math.round(dep.top_track_share * 100) : null;
-  const title =
-    sharePct !== null
-      ? `Predicted from ${dep.sample_size} past departures of this train -- it used track ${dep.predicted_track} ${sharePct}% of the time.`
-      : `Predicted from ${dep.sample_size} past departures of this train.`;
+  // Posted: plain and unmarked -- it's the official value. Signal: solid accent
+  // chip. History: outlined in its confidence colour, with "*" for "estimate".
+  const color =
+    view.kind === "posted"
+      ? "var(--text-primary)"
+      : view.kind === "signal"
+        ? "var(--accent)"
+        : HISTORY_COLOR[view.confidence ?? "low"];
 
   return (
-    <span className="inline-flex items-center gap-2" title={title}>
+    <span className="inline-flex items-center gap-2" title={view.title}>
       <span
-        className="inline-flex items-center font-mono text-sm font-bold px-2 py-0.5 rounded border"
+        className={`inline-flex items-center font-mono text-sm font-bold px-2 py-0.5 rounded ${
+          view.kind === "posted" ? "" : "border"
+        }`}
         style={{ borderColor: color, color }}
       >
-        {dep.predicted_track}
-        {/* Marker distinguishing a predicted track from a confirmed one --
-            same "*" convention nypenn.live itself uses. */}
-        <span aria-hidden="true" className="ml-0.5">
-          *
-        </span>
+        {view.track}
+        {view.kind === "history" && (
+          <span aria-hidden="true" className="ml-0.5">
+            *
+          </span>
+        )}
       </span>
       <span
         className="font-mono text-[10px] uppercase tracking-wide whitespace-nowrap"
-        style={{ color }}
+        style={{ color: view.kind === "posted" ? "var(--text-muted)" : color }}
       >
-        {CONFIDENCE_LABEL[dep.confidence]}
+        {view.label}
       </span>
     </span>
+  );
+}
+
+function AccuracyLine({ accuracy }: { accuracy: PredictedTracks["accuracy"] }) {
+  const signal = accuracy.signal;
+  const signalRate = measuredRate(signal);
+  const historyRate = measuredRate(accuracy.history);
+  if (!signal || !signalRate) {
+    return (
+      <p className="font-mono text-xs text-[var(--text-muted)]">
+        Live signal accuracy is still being measured against posted tracks.
+      </p>
+    );
+  }
+  const coverage = signal.departures ? Math.round((signal.calls / signal.departures) * 100) : 0;
+  return (
+    <p className="font-mono text-xs text-[var(--text-secondary)]">
+      Last {signal.window_days} days: live signal calls were{" "}
+      <span className="text-[var(--text-primary)] font-semibold">{signalRate}</span> on{" "}
+      {coverage}% of departures
+      {signal.median_lead_minutes !== null &&
+        `, a median ${Math.round(signal.median_lead_minutes)} min before departure`}
+      {historyRate && ` · usual-track calls were ${historyRate}`}.
+    </p>
   );
 }
 
@@ -160,13 +170,15 @@ export default function NyPennPage() {
       <main className="max-w-5xl mx-auto px-6 py-10 w-full flex-1">
         <div className="mb-6">
           <h1 className="font-display font-bold text-2xl tracking-tight">
-            {STATION_LABEL} — predicted tracks
+            {STATION_LABEL} — tracks before the board
           </h1>
           <p className="text-[var(--text-secondary)] text-sm mt-1 max-w-xl">
-            NY Penn is Amtrak-dispatched, so neither NJ Transit nor Amtrak publish
-            early track assignments there. This estimates a likely track from each
-            train&apos;s own history — the same approach third-party tools like
-            Clever Commute and nypenn.live use, never an official source.
+            NJ Transit posts a NY Penn track about 10 minutes before departure. A
+            train set usually reaches its platform 20–30 minutes earlier, and NJ
+            Transit&apos;s live vehicle feed reports the signal circuit it is
+            standing on — that is the <span className="text-[var(--accent)]">live signal</span>{" "}
+            call. Trains not on a platform yet show their usual recent track,
+            which is a much weaker guess.
           </p>
         </div>
 
@@ -184,7 +196,7 @@ export default function NyPennPage() {
           <div className="mb-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 max-w-2xl">
             <p className="font-mono text-xs text-[var(--text-secondary)] leading-relaxed">
               <span className="text-[var(--status-warning)] font-semibold">
-                Best-effort estimate, not an official source.
+                Only a posted track is official.
               </span>{" "}
               <button
                 type="button"
@@ -214,6 +226,9 @@ export default function NyPennPage() {
               <span className="font-mono text-xs text-[var(--text-muted)]">
                 next {data.window_hours}h · refreshes every {REFRESH_INTERVAL_MS / 1000}s
               </span>
+            </div>
+            <div className="px-5 py-2 border-b border-[var(--border)]">
+              <AccuracyLine accuracy={data.accuracy} />
             </div>
 
             {data.departures.length === 0 && (
@@ -251,13 +266,13 @@ export default function NyPennPage() {
                           {dep.line ?? "—"}
                         </td>
                         <td className="px-5 py-2 text-[var(--text-secondary)]">
-                          {dep.destination ?? "—"}
+                          {cleanDestination(dep.destination) ?? "—"}
                         </td>
                         <td className="px-5 py-2 font-mono text-xs text-[var(--text-secondary)]">
                           {formatScheduledTime(dep.scheduled_time)}
                         </td>
                         <td className="px-5 py-2">
-                          <TrackCell dep={dep} />
+                          <TrackCell dep={dep} accuracy={data.accuracy} />
                         </td>
                       </tr>
                     ))}

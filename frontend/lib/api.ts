@@ -337,44 +337,46 @@ export function getQuietCommute(tripId: string): Promise<QuietCommuteAssessment>
   return apiFetch(`/trips/${encodeURIComponent(tripId)}/quiet-commute`);
 }
 
-// GET /stations/{station_code}/predicted-tracks (2026-08-02) -- historical-pattern
-// track predictions for New York Penn Station, styled after third-party tools like
-// Clever Commute / nypenn.live. `station_code` here is NJT RailData's own 2-character
-// code (e.g. "NY" for New York Penn), a DIFFERENT identifier space than every other
-// station type on this page (`Station`/live-feed name strings, or the static numeric
-// `stop_id` StationTransfers uses) -- see backend/routers/stations.py's module
-// docstring for the full station-identifier-space story.
-//
-// `confidence` is never fabricated: "insufficient_data" means no TrackPrediction row
-// exists yet for that specific train_id (not "predicted no track") -- `predicted_track`
-// is null in that case and the UI must not render a placeholder track number for it.
-// "high" | "medium" | "low" are real predictions, each carrying `sample_size` (how many
-// past departures the prediction is based on) and `top_track_share` (what fraction of
-// those past departures used the predicted track) so a caller can show its own
-// confidence detail rather than trusting the label alone.
-//
-// There is currently no way to distinguish a real *confirmed* official track from a
-// predicted one in this response shape -- every non-null `predicted_track` here is
-// necessarily a prediction, never official data (NY Penn is Amtrak-dispatched; neither
-// NJT nor Amtrak publish early track assignments for it at all, confirmed empirically --
-// see PredictedTracks.disclaimer). If a future backend change adds a real confirmed-track
-// source, it will need a new field here (do not assume `predicted_track` alone could ever
-// silently start meaning "confirmed").
+// GET /stations/{code}/predicted-tracks. Each departure carries one best call in
+// `track`/`source`, in order of trust: "posted" (NJ Transit's board -- the only
+// official value), "signal" (decoded live from the signal circuit the train set
+// is standing on), "history" (the train's or its line's usual recent track).
+// The per-method fields stay alongside so the UI can show, e.g., a signal call
+// plus the usual track. See backend/routers/stations.py.
 export type TrackConfidence = "high" | "medium" | "low" | "insufficient_data";
+export type TrackSource = "posted" | "signal" | "history";
 
 export type PredictedTrackDeparture = {
   train_id: string;
   // NJT RailData's own free-text LINE field (e.g. "Northeast Corrdr") -- NOT this
   // codebase's own line codes ("NEC", "NJCL", etc.), so this must NOT be passed to
-  // lib/lineColors' colorForLine (it would silently fail to match and fall back to
-  // the "unknown line" gray for every real value). Displayed as plain text.
+  // lib/lineColors' colorForLine. Displayed as plain text.
   line: string | null;
   destination: string | null;
   scheduled_time: string;
+  track: string | null;
+  source: TrackSource | null;
+  posted_track: string | null;
+  signal_track: string | null;
+  signal_observed_at: string | null;
+  // The historical pick (kept even when a better source wins).
   predicted_track: string | null;
   confidence: TrackConfidence;
+  basis: "train" | "line_time" | null;
   sample_size: number;
   top_track_share: number | null;
+};
+
+// Measured by /ml against posted tracks over `window_days`; null before the first
+// scoring run. hit_rate is null when the method made no calls.
+export type TrackMethodAccuracy = {
+  window_days: number;
+  departures: number;
+  calls: number;
+  hits: number;
+  hit_rate: number | null;
+  median_lead_minutes: number | null;
+  computed_at: string;
 };
 
 export type PredictedTracks = {
@@ -382,9 +384,12 @@ export type PredictedTracks = {
   as_of: string;
   window_hours: number;
   // Full backend-authored disclaimer text -- must be surfaced somewhere in the UI
-  // verbatim (this project's honesty convention, same as QUIET_COMMUTE_DISCLAIMER),
-  // though not necessarily as the first thing a rider sees in full length.
+  // verbatim (this project's honesty convention).
   disclaimer: string;
+  accuracy: {
+    signal: TrackMethodAccuracy | null;
+    history: TrackMethodAccuracy | null;
+  };
   departures: PredictedTrackDeparture[];
 };
 
