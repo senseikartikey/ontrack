@@ -46,10 +46,13 @@ export function describeTrackCall(
   }
   if (dep.source === "history" && dep.track && dep.confidence !== "insufficient_data") {
     const share = dep.top_track_share !== null ? Math.round(dep.top_track_share * 100) : null;
+    const lineName = dep.line ?? "same-line";
     const whose =
       dep.basis === "line_time"
-        ? `other ${dep.line ?? "same-line"} trains around this time`
-        : "this train";
+        ? `${lineName} trains around this time`
+        : dep.basis === "line"
+          ? `${lineName} trains`
+          : "this train";
     const rate = measuredRate(accuracy.history);
     return {
       track: dep.track,

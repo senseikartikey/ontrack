@@ -362,7 +362,7 @@ export type PredictedTrackDeparture = {
   // The historical pick (kept even when a better source wins).
   predicted_track: string | null;
   confidence: TrackConfidence;
-  basis: "train" | "line_time" | null;
+  basis: "train" | "line_time" | "line" | null;
   sample_size: number;
   top_track_share: number | null;
 };

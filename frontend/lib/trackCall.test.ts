@@ -65,7 +65,7 @@ test("a line/time history call says whose history it is", () => {
   );
   assert.equal(view.kind, "history");
   assert.equal(view.confidence, "low");
-  assert.match(view.title, /other No Jersey Coast trains/);
+  assert.match(view.title, /No Jersey Coast trains around this time/);
 });
 
 test("no source is not yet known", () => {
