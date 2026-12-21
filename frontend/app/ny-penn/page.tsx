@@ -282,6 +282,18 @@ export default function NyPennPage() {
             )}
           </section>
         )}
+
+        <p className="mt-6 font-mono text-xs text-[var(--text-muted)] max-w-2xl">
+          Live signal calls use the NY Penn track codebook from{" "}
+          <a
+            href="https://github.com/jkatdare/BeatTheBoard"
+            className="text-[var(--accent)] hover:underline"
+          >
+            BeatTheBoard
+          </a>{" "}
+          by jkatdare, used with permission and corrected daily against tracks NJ Transit
+          actually posted.
+        </p>
       </main>
     </div>
   );
