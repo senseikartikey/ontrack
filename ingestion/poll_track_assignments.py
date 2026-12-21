@@ -202,6 +202,8 @@ def _record_signal_readings(session, client, items: list[dict], now: datetime) -
     except Exception as e:  # noqa: BLE001 -- the board rows are already logged; don't lose them
         print(f"[poll_track_assignments] NY signal readings skipped: {e}")
         return 0
+    for v in vehicles or []:  # TEMP diagnostic
+        print("[diag] vehicle", v.get("ID"), v.get("TRAIN_LINE"), v.get("DIRECTION"), v.get("ICS_TRACK_CKT"), v.get("NEXT_STOP"), v.get("SCHED_DEP_TIME"), v.get("LATITUDE"), v.get("LONGITUDE"))
     readings = _signal_readings(items, vehicles or [], now)
     for r in readings:
         session.add(
@@ -277,6 +279,9 @@ def run() -> int:
                 latest_by_key[key] = row
 
             if station_code == NY_PENN_STATION_CODE:
+                import json as _json  # TEMP diagnostic
+                for raw in (response.get("ITEMS") or [])[:4]:
+                    print("[diag] NY item", _json.dumps({k: v for k, v in raw.items() if k != "STOPS"}))
                 _record_signal_readings(session, client, items, now)
 
     print(
