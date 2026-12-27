@@ -51,7 +51,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import Row, select, tuple_
 
 from config import TRACK_ASSIGNMENT_STATIONS
 from db import get_session, init_db
@@ -127,35 +127,41 @@ def _extract_items(station_code: str, response: dict) -> list[dict]:
 
 
 def _load_latest_by_key(
-    session, station_code: str, train_ids: set[str]
-) -> dict[tuple[str, datetime], TrackAssignment]:
-    """Most recent TrackAssignment row on file for each (train_id, scheduled_time)
-    at this station, in one query per station rather than one query per item --
+    session, station_code: str, keys: set[tuple[str, datetime]]
+) -> dict[tuple[str, datetime], Row]:
+    """The latest reading on file (track, observed_at) for each of these exact
+    (train_id, scheduled_time) departures at this station, in one query per station --
     the comparison _should_insert() needs to decide whether this poll's reading is
-    new information worth logging."""
-    if not train_ids:
+    new information worth logging.
+
+    DISTINCT ON picks the latest row inside Postgres, so at most one small row per
+    departure crosses the network. This runs for every station on every 5-minute
+    poll: loading a train's whole history here and picking in Python is what blew
+    through Supabase's monthly egress quota in December 2026."""
+    if not keys:
         return {}
-    rows = (
-        session.execute(
-            select(TrackAssignment)
-            .where(
-                TrackAssignment.station_code == station_code,
-                TrackAssignment.train_id.in_(train_ids),
-            )
-            .order_by(TrackAssignment.observed_at.desc())
+    rows = session.execute(
+        select(
+            TrackAssignment.train_id,
+            TrackAssignment.scheduled_time,
+            TrackAssignment.track,
+            TrackAssignment.observed_at,
         )
-        .scalars()
-        .all()
-    )
-    latest: dict[tuple[str, datetime], TrackAssignment] = {}
-    for row in rows:
-        key = (row.train_id, row.scheduled_time)
-        if key not in latest:  # rows are already ordered newest-first
-            latest[key] = row
-    return latest
+        .distinct(TrackAssignment.train_id, TrackAssignment.scheduled_time)
+        .where(
+            TrackAssignment.station_code == station_code,
+            tuple_(TrackAssignment.train_id, TrackAssignment.scheduled_time).in_(keys),
+        )
+        .order_by(
+            TrackAssignment.train_id,
+            TrackAssignment.scheduled_time,
+            TrackAssignment.observed_at.desc(),
+        )
+    ).all()
+    return {(row.train_id, row.scheduled_time): row for row in rows}
 
 
-def _should_insert(prior: TrackAssignment | None, new_track: str | None, now: datetime) -> bool:
+def _should_insert(prior: Row | TrackAssignment | None, new_track: str | None, now: datetime) -> bool:
     """See module docstring's "Time-series design" section for the rationale."""
     if prior is None:
         return True
@@ -256,8 +262,8 @@ def run() -> int:
             rows_seen += len(items)
             stations_ok += 1
 
-            train_ids = {i["train_id"] for i in items}
-            latest_by_key = _load_latest_by_key(session, station_code, train_ids)
+            keys = {(i["train_id"], i["scheduled_time"]) for i in items}
+            latest_by_key = _load_latest_by_key(session, station_code, keys)
 
             for i in items:
                 key = (i["train_id"], i["scheduled_time"])
